@@ -5,8 +5,9 @@ The model is a setting, not code: `mistral/mistral-small-latest`, `openai/gpt-4o
 `ollama/llama3.1` — any LiteLLM id. The primary is tried first, then each fallback in order, so one
 provider's outage or rate limit never stops the system; every failure is recorded per model.
 
-Provider keys stay in the environment (MISTRAL_API_KEY, OPENAI_API_KEY, ...), where LiteLLM reads
-them. Nothing here stores, logs or returns a key: the status reports only whether one is present.
+A provider's key is the one saved on the Settings page (`Settings.ai_key_<provider>`), else the
+environment's (MISTRAL_API_KEY, ...), where LiteLLM reads it. Nothing here logs or returns a key: the
+status reports only whether one is present.
 """
 
 from __future__ import annotations
@@ -66,9 +67,16 @@ class LLM:
         s: Settings = self.settings()
         return list(dict.fromkeys([s.ai_model, *s.ai_fallback_models]))
 
+    def key(self, model: str) -> str:
+        """The key saved in Settings for this model's provider, or "" (the environment's is used)."""
+        return str(getattr(self.settings(), f"ai_key_{model.split('/', 1)[0]}", "") or "")
+
     def status(self) -> dict[str, Any]:
         rows = []
         for model in self.models():
+            if self.key(model):
+                rows.append({"model": model, "key_present": True, "missing": []} | self.models_seen.get(model, {}))
+                continue
             try:
                 env = litellm.validate_environment(model=model)
                 ready, missing = bool(env.get("keys_in_environment")), list(env.get("missing_keys") or [])
@@ -86,7 +94,7 @@ class LLM:
             started = time.perf_counter()
             try:
                 resp = await litellm.acompletion(
-                    model=model, temperature=0.2, max_tokens=max_tokens, timeout=TIMEOUT, num_retries=1,
+                    model=model, api_key=self.key(model) or None, temperature=0.2, max_tokens=max_tokens, timeout=TIMEOUT, num_retries=1,
                     response_format={"type": "json_object"},
                     messages=[
                         {"role": "system", "content": system},

@@ -209,5 +209,5 @@ class Analyst:
         if not s.ai_enabled:
             return "AI is switched off in Settings"
         if not any(m["key_present"] for m in self.llm.status()["models"]):
-            return "no configured model has its provider key in the environment"
+            return "no configured model has its provider key (Settings → AI, or the environment)"
         return ""

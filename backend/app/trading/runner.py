@@ -42,6 +42,7 @@ log = logging.getLogger(__name__)
 BASE_READ = 3_400  # minutes: enough for the longest lookback (200 x 15m) plus slack for holes
 FLOW_MINUTES = 5  # the tape is read in 5-minute bars, the timeframe the flow strategies trade
 BIAS_GATE = 0.5  # a day's bias this strong refuses a signal against it
+OPTIONS_HOURS = 8.0  # the recorded options book handed to a strategy that reads it
 FUNDING_HOURS = 8.0  # Delta charges funding every eight hours
 
 
@@ -132,6 +133,8 @@ class StrategyRunner:
         return Context(
             symbol=symbol, underlying=underlying, interval=strategy.interval,
             candles=candles(bars[-strategy.lookback:]),
+            outlook=await self.market.outlook(underlying) if strategy.wants_outlook else {},
+            options_history=await asyncio.to_thread(self.market.options_history, underlying, OPTIONS_HOURS) if strategy.wants_options_history else [],
             structure=await self.market.structure(underlying) if strategy.wants_structure else {},
             flow=await self.market.flow(underlying, FLOW_MINUTES) if strategy.wants_flow else {},
             bias=await self.market.bias(underlying) if strategy.wants_bias else {},

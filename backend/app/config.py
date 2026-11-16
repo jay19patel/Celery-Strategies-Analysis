@@ -2,9 +2,8 @@
 
 Everything about trading — brokers, Delta keys, risk, the auto-trader, the LLM models,
 notifications — is a runtime setting stored in the database and edited on the Settings page
-(`app.settings`). LLM provider keys are the exception: they stay in the environment
-(MISTRAL_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, ...) where LiteLLM reads
-them, so nothing can read them back out of the database or an endpoint.
+(`app.settings`), LLM provider keys included. A key in the environment (MISTRAL_API_KEY,
+OPENAI_API_KEY, ...) is still read by LiteLLM when none is saved for that provider.
 """
 
 from __future__ import annotations

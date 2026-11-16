@@ -48,6 +48,19 @@ def test_secrets_are_masked_and_blank_keeps_them() -> None:
     assert apply_changes(s, {"delta_api_secret": ""}).delta_api_secret == "shh"
 
 
+def test_an_llm_key_saved_in_settings_is_masked_kept_on_blank_and_used_before_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.ai.llm import LLM
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    s = apply_changes(Settings(), {"ai_model": "groq/llama-3.3-70b-versatile", "ai_key_groq": "gsk-secret"})
+    assert s.public()["ai_key_groq"] == "set" and "gsk-secret" not in str(s.public())
+    assert apply_changes(s, {"ai_key_groq": ""}).ai_key_groq == "gsk-secret"
+    llm = LLM(lambda: s)
+    assert llm.key("groq/llama-3.3-70b-versatile") == "gsk-secret" and llm.key("openai/gpt-4o-mini") == ""
+    [row] = llm.status()["models"]
+    assert row["key_present"] and "gsk-secret" not in str(llm.status())
+
+
 def test_invalid_changes_are_refused_with_the_field_named() -> None:
     with pytest.raises(SettingsError, match="risk_per_trade_pct"):
         apply_changes(Settings(), {"risk_per_trade_pct": 50})

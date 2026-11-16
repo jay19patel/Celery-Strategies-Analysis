@@ -57,8 +57,8 @@ tried in order — switch providers without touching code or restarting:
 `mistral/mistral-small-latest` · `openai/gpt-4o-mini` · `anthropic/claude-haiku-4-5` ·
 `gemini/gemini-2.0-flash` · `groq/llama-3.3-70b-versatile` · `ollama/llama3.1`
 
-Provider keys go in `.env` (`MISTRAL_API_KEY`, `OPENAI_API_KEY`, ...). They are never stored in the
-database or returned by the API. Only market numbers are ever sent to a model.
+Provider keys are saved on Settings → AI (masked, never returned by the API); a key in `.env`
+(`MISTRAL_API_KEY`, `OPENAI_API_KEY`, ...) is the fallback. Only market numbers are ever sent to a model.
 
 ## Real money
 

@@ -284,6 +284,15 @@ const EXAMPLE_MODELS = [
   "ollama/llama3.1",
 ];
 
+const AI_PROVIDERS = [
+  ["mistral", "Mistral"],
+  ["openai", "OpenAI"],
+  ["anthropic", "Anthropic"],
+  ["gemini", "Gemini"],
+  ["groq", "Groq"],
+  ["openrouter", "OpenRouter"],
+] as const;
+
 function FallbackModels() {
   const { draft, set } = useForm();
   const list = (draft.ai_fallback_models as string[] | undefined) ?? [];
@@ -335,11 +344,15 @@ export function AiTab() {
         </FieldGrid>
         <Notice>
           Examples: {EXAMPLE_MODELS.map((m, i) => <span key={m}><code className="num text-[12px]">{m}</code>{i < EXAMPLE_MODELS.length - 1 ? ", " : ""}</span>)}.
-          Provider keys (<code className="num text-[12px]">MISTRAL_API_KEY</code>, <code className="num text-[12px]">OPENAI_API_KEY</code>,{" "}
-          <code className="num text-[12px]">ANTHROPIC_API_KEY</code>, …) live in the backend <code className="num text-[12px]">.env</code> — never here, never in the database.
+          The part before the first <code className="num text-[12px]">/</code> is the provider whose key below is used.
         </Notice>
       </Section>
-      <Section title="Model readiness" description="Saved settings, checked against the backend's environment.">
+      <Section title="Provider keys" description="Saved masked, never shown again. A key here is used before one in the backend .env.">
+        <FieldGrid>
+          {AI_PROVIDERS.map(([p, label]) => <SecretField key={p} name={`ai_key_${p}`} label={label} />)}
+        </FieldGrid>
+      </Section>
+      <Section title="Model readiness" description="Saved settings: a key on this page, else the backend's environment.">
         <div className="space-y-2">
           {status?.models.map((m) => (
             <div key={m.model} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-[13px]">

@@ -28,7 +28,9 @@ ENVIRONMENTS = {
 }
 LIVE_CONFIRM_PHRASE = "I UNDERSTAND THIS IS REAL MONEY"
 BROKERS = ("paper", "delta")
-SECRET_FIELDS = ("delta_api_key", "delta_api_secret", "telegram_bot_token", "email_smtp_pass")
+# LLM providers whose key can be saved on the Settings page; a model id's prefix names its provider.
+AI_PROVIDERS = ("mistral", "openai", "anthropic", "gemini", "groq", "openrouter")
+SECRET_FIELDS = ("delta_api_key", "delta_api_secret", "telegram_bot_token", "email_smtp_pass", *(f"ai_key_{p}" for p in AI_PROVIDERS))
 DELTA_ROUTING_FIELDS = ("delta_active", "delta_env", "delta_api_key", "delta_api_secret")
 EVENT_FORMAT = "%Y-%m-%d %H:%M"
 EVENT_BUFFER_HOURS = 2.0  # a seller stands aside from this long before a scheduled event
@@ -88,6 +90,13 @@ class Settings(BaseModel):
     ai_enabled: bool = False
     ai_model: str = "mistral/mistral-small-latest"
     ai_fallback_models: list[str] = Field(default_factory=list, max_length=5)
+    # A provider key saved here is used before the environment's (MISTRAL_API_KEY, ...).
+    ai_key_mistral: str = Field("", max_length=300)
+    ai_key_openai: str = Field("", max_length=300)
+    ai_key_anthropic: str = Field("", max_length=300)
+    ai_key_gemini: str = Field("", max_length=300)
+    ai_key_groq: str = Field("", max_length=300)
+    ai_key_openrouter: str = Field("", max_length=300)
 
     # -- notifications ---------------------------------------------------------------------
     notify_telegram: bool = False
@@ -223,7 +232,7 @@ class Settings(BaseModel):
         data = self.model_dump()
         key = self.delta_api_key
         data["delta_api_key"] = f"••••{key[-4:]}" if len(key) > 8 else ("set" if key else "")
-        for name in ("delta_api_secret", "telegram_bot_token", "email_smtp_pass"):
+        for name in SECRET_FIELDS[1:]:
             data[name] = "set" if getattr(self, name) else ""
         return data | {
             "active_brokers": self.active_brokers,

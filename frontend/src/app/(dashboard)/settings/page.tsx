@@ -18,7 +18,10 @@ import { api } from "@/lib/api";
 import { useApi } from "@/lib/live";
 import type { SettingsResponse } from "@/lib/types";
 
-const SECRETS = ["delta_api_key", "delta_api_secret", "telegram_bot_token", "email_smtp_pass"];
+const SECRETS = [
+  "delta_api_key", "delta_api_secret", "telegram_bot_token", "email_smtp_pass",
+  "ai_key_mistral", "ai_key_openai", "ai_key_anthropic", "ai_key_gemini", "ai_key_groq", "ai_key_openrouter",
+];
 // Derived values the backend adds to `values`; they are read-only and never sent back.
 const DERIVED = ["active_brokers", "is_real_money", "data_env", "has_delta_credentials", "rest_url"];
 

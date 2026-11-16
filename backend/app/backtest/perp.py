@@ -206,7 +206,7 @@ def main() -> None:
 
     strategy = registry.make(args.strategy, args.params)
     assert isinstance(strategy, Strategy)
-    if strategy.wants_structure or strategy.wants_flow or strategy.wants_bias:
+    if strategy.wants_outlook or strategy.wants_options_history or strategy.wants_structure or strategy.wants_flow or strategy.wants_bias:
         parser.error(f"{args.strategy} reads the market desk, the options history, the tape or the day's bias, which this backtest does not replay")
     init_db(get_config().db_path)
     bars = stored_bars(args.underlying, strategy.interval)

@@ -91,10 +91,10 @@ def test_a_dashboard_on_another_host_gets_in_with_a_one_time_ticket(client: Test
 
 def test_settings_never_return_a_secret(client: TestClient) -> None:
     login(client)
-    r = client.patch("/api/settings", json={"changes": {"delta_api_key": "key-abcdefgh1234", "delta_api_secret": "very-secret", "telegram_bot_token": "tg-secret"}})
+    r = client.patch("/api/settings", json={"changes": {"delta_api_key": "key-abcdefgh1234", "delta_api_secret": "very-secret", "telegram_bot_token": "tg-secret", "ai_key_groq": "gsk-llm-secret"}})
     assert r.status_code == 200
-    body = r.text + client.get("/api/settings").text
-    assert "very-secret" not in body and "tg-secret" not in body and "key-abcdefgh1234" not in body
+    body = r.text + client.get("/api/settings").text + client.get("/api/ai/status").text
+    assert "very-secret" not in body and "tg-secret" not in body and "key-abcdefgh1234" not in body and "gsk-llm-secret" not in body
     bad = client.patch("/api/settings", json={"changes": {"risk_per_trade_pct": 99}})
     assert bad.status_code == 422 and "risk_per_trade_pct" in bad.json()["error"]
 
@@ -111,7 +111,7 @@ def test_every_strategy_is_listed_with_its_form_and_switched_on_its_own(client: 
     login(client)
     assert client.patch("/api/settings", json={"changes": {"underlyings": ["BTC", "ETH"]}}).status_code == 200
     rows = {r["name"]: r for r in client.get("/api/strategies").json()["strategies"]}
-    assert {"iron_condor", "trend_4h_short", "expiry_decay"} <= set(rows) and "zero_hero" not in rows and "supertrend" not in rows
+    assert {"iron_condor", "trend_4h_short", "expiry_decay"} <= set(rows) and "zero_hero" not in rows and "supertrend" in rows
     condor = rows["iron_condor"]
     assert condor["family"] == "options" and "short_delta" in condor["schema"]["properties"]
     assert condor["params"]["short_delta"] == 0.18 and condor["underlyings_on"] == ["BTC", "ETH"]

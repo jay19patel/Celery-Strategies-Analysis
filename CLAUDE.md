@@ -17,9 +17,9 @@ Two independent apps:
 
 **Paper is active and auto-trading by default. Delta is opt-in, on demo by default, and its
 auto-trading is off at every engine start; a strategy reaches Delta only with its own `live` switch.**
-Runtime settings (33) live in SQLite and are edited on the Settings page; each strategy's
-own numbers are its `Params`, edited on the Strategies page. `.env` holds only process bootstrap and
-the LLM provider keys. No Celery, Redis or Postgres: one process, one writer (`docs/review/04_target_architecture.md`).
+Runtime settings (39) live in SQLite and are edited on the Settings page; each strategy's
+own numbers are its `Params`, edited on the Strategies page. `.env` holds only process bootstrap (and
+LLM provider keys as a fallback to the ones saved on the Settings page). No Celery, Redis or Postgres: one process, one writer (`docs/review/04_target_architecture.md`).
 
 ## Architecture
 
@@ -109,7 +109,8 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
    of spot (`options.fair_side`), a perpetual side 2% from its mark. A strategy stopped out on an
    underlying is not re-entered there the same trading day, options and perpetuals alike.
 9. **Secrets stay in the process.** No endpoint returns a key, secret or token; `Settings.public()`
-   masks them; `SettingsChanged` carries field names only; LLM keys never enter the database.
+   masks them; `SettingsChanged` carries field names only; LLM keys saved on the Settings page are
+   secrets like Delta's (stored, masked, never returned), and never in a prompt.
 10. **Private by default.** Every `/api` route and `/ws` needs the PIN session unless listed in
     `PUBLIC_PATHS`; `/ws` is checked before `accept()`, on the session cookie or a one-time,
     60-second ticket from `/api/auth/ws` (a dashboard on another host sends no cookie to it).
