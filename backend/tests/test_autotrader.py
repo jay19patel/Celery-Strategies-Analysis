@@ -75,11 +75,18 @@ async def test_rules_alone_open_the_best_candidate_sized_by_risk(env: Any) -> No
 
 
 
-async def test_a_broker_with_no_room_is_skipped_before_anything_is_built(env: Any) -> None:
+async def test_a_broker_with_no_room_opens_nothing_but_the_strategies_are_still_evaluated_for_the_lab(env: Any) -> None:
     auto = make(env)
     await auto.decide("BTC", ["paper"])
     d = await auto.decide("BTC", ["paper"])
-    assert d["action"] == "skip" and "no room" in d["reason"] and not d["candidates"]
+    assert d["action"] == "skip" and "no room" in d["reason"] and d["id"] is None
+    assert d["candidates"] and len(AutoTrader.decisions()) == 1
+    from app.trading.lab import Lab
+
+    lab = Lab.stats()["trades"]
+    assert lab and any(t["taken"] for t in lab)  # the first pass's pick, which the account opened
+    passed = [c["strategy"] for c in d["candidates"] if c.get("status") == "candidate"]
+    assert {t["strategy"] for t in lab} >= set(passed)  # every structure its own rules passed is in the lab
 
 
 async def test_an_automatic_perpetual_position_takes_the_underlyings_one_slot(env: Any) -> None:

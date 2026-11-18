@@ -76,6 +76,8 @@ Delta REST (chain every 30s, bars 5m) ─┴─► MarketFeed ─► Desk (chain
   strategies' decision cycle. `runner.py` — the perpetual strategies. `risk.py` — the trading day,
   halts, the kill switch, reconciliation blocks and the portfolio rules. `reconcile.py` — Delta's
   positions against the desk. `edge.py` — each strategy's measured edge in R and the size it earns.
+  `lab.py` — the strategy lab: every signal of every strategy traded on its own (no broker, no
+  account), at the account's exits, so strategies are compared on all they said; the Strategy Lab page.
 - `app/brokers/` — a broker executes one leg (IOC limit) and reports its account; structures are the
   trading service's, recorded the same way for both brokers.
 - `app/ai/llm.py` — LiteLLM: any provider by model id, primary then fallbacks in order.
@@ -123,7 +125,7 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
 13. **Bounded, for years of uptime.** Ticks are never stored: the tape is kept as one footprint
     minute per symbol (`FlowBar`, 30 days). Bars (15m a year, 1m 30 days), option-chain snapshots
     (`data/chains/`, 90 days) and the options minute (30 days) are kept for backtests; the day's bias
-    two years; events and briefs 30 days, warnings and errors 90, decisions 90. No in-memory cache
+    two years; events and briefs 30 days, warnings and errors 90, decisions and lab trades 90. No in-memory cache
     is keyed by something that grows forever (an option listing, a client address); the Delta product
     cache is bounded. A skip is shown live and never stored. Market history is stored only from the
     live exchange: testnet prints never enter it.

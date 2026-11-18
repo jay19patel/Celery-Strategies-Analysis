@@ -1045,3 +1045,68 @@ export interface DayBias {
     note: string;
   };
 }
+
+/** GET /lab — every strategy signal traded on its own (`backend/app/trading/lab.py`). */
+export interface LabStrategy {
+  strategy: string;
+  family: "perp" | "options";
+  trades: number;
+  open: number;
+  wins: number;
+  win_rate: number | null;
+  avg_r: number | null;
+  total_r: number;
+  pnl: number;
+  profit_factor: number | null;
+  max_drawdown_r: number;
+  best_r: number | null;
+  worst_r: number | null;
+  taken: number;
+  taken_r: number;
+  skipped: number;
+  skipped_r: number;
+  verdict: EdgeVerdict;
+  ci_low_r: number | null;
+  ci_high_r: number | null;
+  /** [closed_at, cumulative R] as each trade closed */
+  curve: [number, number][];
+}
+
+export interface LabPair {
+  a: string;
+  b: string;
+  overlaps: number;
+  same: number;
+  opposite: number;
+  neutral: number;
+  a_won: number;
+  b_won: number;
+  both_won: number;
+  both_lost: number;
+  a_r: number;
+  b_r: number;
+}
+
+export interface LabTradeRow {
+  id: string;
+  strategy: string;
+  family: "perp" | "options";
+  underlying: string;
+  direction: number;
+  status: "open" | "closed";
+  opened_at: number;
+  closed_at: number | null;
+  note: string;
+  exit_reason: string;
+  r: number | null;
+  pnl: number | null;
+  taken: boolean;
+}
+
+export interface LabResponse {
+  days: number;
+  strategies: LabStrategy[];
+  pairs: LabPair[];
+  totals: { trades: number; open: number; taken: number; overlaps: number; opposite: number };
+  trades: LabTradeRow[];
+}

@@ -34,6 +34,7 @@ from app.market.options import PERPETUALS
 from app.settings import Settings
 from app.strategies import registry
 from app.strategies.base import Context, Decision, Strategy, net_rr
+from app.trading.lab import Lab, trade_id
 from app.trading.risk import day_start, trading_day
 from app.trading.service import TradingService
 
@@ -52,6 +53,7 @@ class StrategyRunner:
         self.market = market
         self.settings: Any = settings
         self.hub = hub
+        self.lab = Lab(trading, settings)  # every signal traded on its own, whatever the account does with it
         self.evaluated: dict[tuple[str, str], int] = {}  # (strategy, symbol) -> last bar decided on
         self.latest: dict[tuple[str, str], dict[str, Any]] = {}  # the live readout for the dashboard
         self.history: dict[tuple[str, str], tuple[int, list[dict[str, Any]]]] = {}  # (symbol, interval) -> (newest 15m bar, folded)
@@ -92,12 +94,14 @@ class StrategyRunner:
                 self._readout(name, symbol, bar_time, None, "late: the bar closed more than one bar ago — not traded")
                 continue
             try:
-                decision = strategy.decide(await self._context(strategy, underlying, symbol, bars))
+                ctx = await self._context(strategy, underlying, symbol, bars)
+                decision = strategy.decide(ctx)
             except Exception as exc:
                 log.exception("strategy_failed strategy=%s symbol=%s", name, symbol)
                 self._readout(name, symbol, bar_time, None, f"error: {type(exc).__name__}: {exc}")
                 self._log(strategy, symbol, bar_time, Decision(None, str(exc)[:500]), "error")
                 continue
+            self.lab.perp(strategy, symbol, underlying, bar_time, decision, ctx.cost_pct)
             if decision.side and name in stopped:
                 self._readout(name, symbol, bar_time, decision, f"{decision.reason} — not taken: stopped out on {symbol} earlier today")
                 continue
@@ -227,6 +231,8 @@ class StrategyRunner:
         return f"{symbol}: {best_name} {best.side} -> {'opened' if opened else 'not opened'}"
 
     def _readout(self, name: str, symbol: str, bar_time: int, decision: Decision | None, reason: str) -> None:
+        if decision and decision.side:
+            self.lab.note(trade_id(name, symbol, bar_time), reason)
         self.latest[(name, symbol)] = {
             "strategy": name, "symbol": symbol, "bar_time": bar_time, "at": time.time(), "reason": reason,
             "decision": decision.to_dict() if decision and decision.side else None,

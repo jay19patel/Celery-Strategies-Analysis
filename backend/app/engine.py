@@ -37,6 +37,7 @@ from app.core.models import (
     Decision,
     EventLog,
     FlowBar,
+    LabTrade,
     Leg,
     OptionsHistory,
     OrderRecord,
@@ -62,6 +63,7 @@ from app.settings import (
 from app.trading.autotrader import INTERVAL_MINUTES, AutoTrader
 from app.trading.desk import Desk
 from app.trading.guard import Guard
+from app.trading.lab import Lab
 from app.trading.reconcile import Reconciler
 from app.trading.risk import halt_reason, kill_state, reconcile_reason, set_halt, set_kill
 from app.trading.runner import StrategyRunner
@@ -106,6 +108,7 @@ class Engine:
         self.auto = AutoTrader(self.desk, self.trading, self.settings, self.hub)
         self.market = MarketDesk(self.feed, self.settings, self.hub)
         self.runner = StrategyRunner(self.trading, self.market, self.settings, self.hub)
+        self.lab = Lab(self.trading, self.settings)
         self.notifier = Notifier(self.settings)
         self.hub.subscribe("notifier", self.notifier.on_event)
         self._lock_file: Any = None
@@ -163,6 +166,7 @@ class Engine:
         sch.every("strategies.run", "Directional strategies on closed bars", 20, self.runner.run)
         sch.every("guard.structures", "Exits: take profit, stop loss, expiry", 5, self.guard.check_structures)
         sch.every("guard.daily", "Daily loss limit", 30, self.guard.check_daily_loss, run_now=True)
+        sch.every("lab.exits", "Strategy lab: every signal's own trade, closed at its exits", 10, self.lab.check)
         sch.every("auto.cycle", "Option strategies decision", INTERVAL_MINUTES * 60, self.auto.cycle)
         sch.every("reconcile", "Delta positions against the desk", RECONCILE_SECONDS, self.reconciler.run, run_now=True)
         sch.every("ai.brief", "AI market brief", AI_BRIEF_MINUTES * 60, self.brief_job)
@@ -326,6 +330,7 @@ class Engine:
             briefs = s.exec(delete(AiBrief).where(col(AiBrief.ts) < now - EVENT_RETENTION_DAYS * 86_400)).rowcount
             decisions = s.exec(delete(Decision).where(col(Decision.ts) < now - DECISION_RETENTION_DAYS * 86_400)).rowcount
             s.exec(delete(SignalLog).where(col(SignalLog.ts) < now - DECISION_RETENTION_DAYS * 86_400))
+            s.exec(delete(LabTrade).where(col(LabTrade.opened_at) < now - DECISION_RETENTION_DAYS * 86_400))
             s.exec(delete(OptionsHistory).where(col(OptionsHistory.ts) < now - OPTIONS_HISTORY_DAYS * 86_400))
             s.exec(delete(FlowBar).where(col(FlowBar.time) < now - FLOW_DAYS * 86_400))
             s.exec(delete(DailyBias).where(col(DailyBias.day) < now - BIAS_DAYS * 86_400))
@@ -348,7 +353,7 @@ class Engine:
                     raise Refused(f"close every position first: {held.id} on {held.broker} is {held.status}")
                 deleted = {
                     model.__tablename__: s.exec(delete(model)).rowcount or 0
-                    for model in (Leg, OrderRecord, Structure, Decision, SignalLog, EventLog, AiBrief, DayRisk)
+                    for model in (Leg, OrderRecord, Structure, Decision, SignalLog, LabTrade, EventLog, AiBrief, DayRisk)
                 }
                 s.commit()
             self.paper.reset()

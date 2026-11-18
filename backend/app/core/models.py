@@ -233,6 +233,43 @@ class SignalLog(SQLModel, table=True):
     orders: Any = Field(default=None, sa_column=Column(JSON))
 
 
+class LabTrade(SQLModel, table=True):
+    """One strategy's signal traded on its own (`trading.lab`): never sent to a broker, never in an
+    account. Every signal is one, whether the account took it or not, so strategies are measured
+    on all they said, not only on what won the slot. Kept `DECISION_RETENTION_DAYS`."""
+
+    id: str = Field(primary_key=True)  # perp: "<strategy>:<symbol>:<bar_time>", the runner's request id
+    strategy: str = Field(index=True)
+    family: str  # perp | options
+    underlying: str = Field(index=True)
+    direction: int  # +1 long the underlying, -1 short, 0 neutral
+    status: str = Field(default="open", index=True)  # open | closed
+    opened_at: float = Field(index=True)
+    closed_at: float | None = None
+    note: str = ""  # what the account did with the same signal, when it did not take it
+    exit_reason: str = ""
+    r: float | None = None  # the result in multiples of the risk, after costs
+    pnl_pct: float | None = None  # perp: % of notional; options: % of the worst case
+    risk_cash: float = 0.0  # what 1R is on the lab's own capital at the risk per trade
+    # perp
+    symbol: str = ""
+    entry: float | None = None
+    stop: float | None = None
+    initial_stop: float | None = None
+    target: float | None = None
+    peak: float | None = None
+    cost_pct: float = 0.0
+    trails: bool = True
+    until: float | None = None  # the strategy's time limit
+    exit_price: float | None = None
+    # options: one lot, priced where the plan would fill
+    expiry: float | None = None
+    legs: Any = Field(default=None, sa_column=Column(JSON))  # [{symbol, kind, strike, side, units, price}]
+    worst_case: float | None = None  # per lot, fees included (`assess.unit_risk`)
+    fees: float = 0.0
+    settle: bool = False  # a defined-risk credit: held to settlement, as the guard holds it
+
+
 class DailyBias(SQLModel, table=True):
     """The bias the desk gave a UTC day once it had opened (`analysis.bias`), and, once it ended,
     whether the day went that way. What its hit rate is measured from. Kept two years."""

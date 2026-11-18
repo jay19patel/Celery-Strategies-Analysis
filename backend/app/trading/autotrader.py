@@ -1,6 +1,7 @@
 """The options auto-trader: one decision per underlying every `INTERVAL_MINUTES`.
 
-  1. room     a broker already holding an automatic position on the underlying is skipped
+  1. room     a broker already holding an automatic position on the underlying is skipped — after
+              the strategies are evaluated, so the lab (`trading.lab`) still trades every structure
   2. each     every option strategy switched on for the underlying (`app/strategies/`) picks its
               expiry, scores the regime there, and builds its structure if the score clears
               `MIN_SCORE`; a credit is not sold through a scheduled event
@@ -35,6 +36,7 @@ from app.options.strategies import Plan
 from app.settings import Settings
 from app.strategies import registry
 from app.trading.desk import Desk
+from app.trading.lab import Lab
 from app.trading.risk import AUTO_SOURCES, day_start, trading_day
 from app.trading.service import HELD, TradingService
 
@@ -71,6 +73,7 @@ class AutoTrader:
         self.trading = trading
         self.settings: Any = settings
         self.hub = hub
+        self.lab = Lab(trading, settings)
         # The latest decision per underlying, skips included: shown live and never stored, so "why is
         # it not trading?" has an answer on the page without a row per cycle in the database.
         self.latest: dict[str, dict[str, Any]] = {}
@@ -142,9 +145,7 @@ class AutoTrader:
 
     async def _decide(self, dec: Decision, underlying: str, brokers: list[str], s: Settings) -> None:
         no_room = {b: why for b in brokers if (why := self._room(b, underlying))}
-        if len(no_room) == len(brokers):
-            dec.reason = "no room: " + "; ".join(f"{b} {why}" for b, why in no_room.items())
-            return
+        full = "no room: " + "; ".join(f"{b} {why}" for b, why in no_room.items()) if len(no_room) == len(brokers) else ""
         strategies = {n: p for n, p in registry.enabled(s, "options").items() if s.strategy_on(n, underlying)}
         if not strategies:
             dec.reason = f"no option strategy is switched on for {underlying}"
@@ -159,6 +160,7 @@ class AutoTrader:
         considered: list[dict[str, Any]] = []
         passing: list[dict[str, Any]] = []
         plans: dict[str, Plan] = {}
+        lab: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}  # every structure its own rules passed
         for name, plugin in strategies.items():
             entry: dict[str, Any] = {"strategy": name, "label": plugin.label}
             considered.append(entry)
@@ -168,12 +170,6 @@ class AutoTrader:
                 continue
             score, reasons = plugin.score(ctx.regime(expiry))
             entry |= {"score": score, "reasons": reasons, "expiry": expiry}
-            if name in stopped:
-                entry["status"] = "stopped out on this underlying earlier today: not re-entered until tomorrow"
-                continue
-            if plugin.premium == "credit" and (event := s.event_between(ctx.now, expiry)):
-                entry["status"] = f"scheduled event at {event} UTC before expiry"
-                continue
             if score < MIN_SCORE:
                 entry["status"] = f"score {score} under {MIN_SCORE}"
                 continue
@@ -191,13 +187,28 @@ class AutoTrader:
             if failed:
                 entry["status"] = "failed " + ", ".join(failed)
                 continue
-            entry["status"] = "candidate"
             plans[name] = plan
+            lab[name] = (entry, assessment)
+            # The account's own rules, after the strategy's: the lab trades the structure either way.
+            if name in stopped:
+                entry["status"] = "stopped out on this underlying earlier today: not re-entered until tomorrow"
+                continue
+            if plugin.premium == "credit" and (event := s.event_between(ctx.now, expiry)):
+                entry["status"] = f"scheduled event at {event} UTC before expiry"
+                continue
+            entry["status"] = "candidate"
             passing.append(assessment | {"score": score, "reasons": reasons})
         passing.sort(key=lambda c: (c["score"], _edge(c)), reverse=True)
         dec.candidates = considered
         top = passing[:MAX_CANDIDATES]
         chosen = top[0] if top else None
+        for name, (entry, assessment) in lab.items():
+            note = entry["status"] if entry["status"] != "candidate" else full or (
+                "the account's pick" if chosen and name == chosen["strategy"] else f"{chosen['label'] if chosen else 'another'} scored higher")
+            self.lab.option(plans[name], assessment, note)
+        if full:
+            dec.reason = full
+            return
         expiry = plans[chosen["strategy"]].expiry if chosen else next((c["expiry"] for c in considered if c.get("expiry")), None)
         if expiry is not None:
             dec.expiry = expiry

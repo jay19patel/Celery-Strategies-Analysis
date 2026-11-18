@@ -38,13 +38,13 @@ const REFRESH: Record<string, string[]> = {
   ReconcileMismatch: ["/portfolio", "/system", "/notifications"],
   ReconcileMatched: ["/portfolio", "/system"],
   EngineStarted: ["/system", "/portfolio", "/trading"],
-  AutoDecision: ["/auto", "/portfolio/journal", "/strategies"],
+  AutoDecision: ["/auto", "/portfolio/journal", "/strategies", "/lab"],
   AiBrief: ["/ai"],
   SettingsChanged: ["/settings", "/auto", "/portfolio", "/ai", "/market", "/strategies", "/desk", "/system"],
-  Signal: ["/strategies", "/trading", "/portfolio"],
+  Signal: ["/strategies", "/trading", "/portfolio", "/lab"],
   MarketAnalysis: ["/desk"],
   PaperReset: ["/portfolio", "/trading"],
-  DataReset: ["/portfolio", "/trading", "/auto", "/strategies", "/system", "/ai", "/market", "/desk", "/notifications"],
+  DataReset: ["/portfolio", "/trading", "/auto", "/strategies", "/system", "/ai", "/market", "/desk", "/notifications", "/lab"],
 };
 
 async function wsUrl(): Promise<string> {
