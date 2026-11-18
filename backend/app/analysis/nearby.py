@@ -49,6 +49,9 @@ KIND_LABEL = {
     "naked": "untouched POC",
     "reference": "prev period",
     "wall": "option wall",
+    "lvn": "thin volume",
+    "single": "single print",
+    "delta": "delta outlier",
 }
 
 
@@ -91,6 +94,7 @@ def collect(
     profile: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
     fib: dict[str, Any] | None = None,
+    flow: dict[str, Any] | None = None,
 ) -> list[Level]:
     """Every level the structure modules found, as one flat list. Unsorted, unmerged."""
     out: list[Level] = []
@@ -127,6 +131,10 @@ def collect(
         _add(out, p.get("poc"), price, atr, kind="poc", label=f"POC {name}", evidence="most traded price")
         _add(out, p.get("value_high"), price, atr, kind="value", label=f"VAH {name}", evidence="70% value area edge")
         _add(out, p.get("value_low"), price, atr, kind="value", label=f"VAL {name}", evidence="70% value area edge")
+        for at in p.get("lvn") or []:
+            _add(out, at, price, atr, kind="lvn", label=f"LVN {name}", evidence="a volume trough: price moved fast through it")
+    for at in (prof.get("tpo") or {}).get("single_prints") or []:
+        _add(out, at, price, atr, kind="single", label="Single print", evidence="one half-hour letter: price did not stay")
     # `price`, not `poc`: that is the key `profile.Profile.to_dict` actually emits for a naked
     # point of control. Reading the wrong one failed silently — no exception, just a kind of level
     # that never once appeared on the page.
@@ -153,7 +161,37 @@ def collect(
              label=f"Fib {ratio}" + (" (golden)" if level.get("golden") else ""),
              evidence=f"{kind} of the last leg")
 
+    # The tape's delta profile (`analysis.flow`): a price where one side was far more aggressive.
+    for o in (flow or {}).get("outliers") or []:
+        _add(out, o.get("price"), price, atr, kind="delta", label=f"Delta {o.get('side', '')}".strip(),
+             evidence=f"delta {o.get('delta', 0):+,.2f}")
+
     return out
+
+
+def key_levels(atr: float, profile: dict[str, Any] | None, flow: dict[str, Any] | None,
+               tolerance_atr: float = CONFLUENCE_ATR) -> list[dict[str, Any]]:
+    """Where the three auction readings name one price: a delta outlier (who was aggressive), an LVN
+    (where little traded) and a TPO single print (where little time was spent). Anchored on the
+    delta outlier, the only one of the three that is a measured fill rather than a gap.
+
+    Not split by side like `merge`: the level price is sitting on is the one that matters most."""
+    if atr <= 0:
+        return []
+    tol = tolerance_atr * atr
+    prof = profile or {}
+    lvns = [at for scope in ("session", "previous") for at in (prof.get(scope) or {}).get("lvn") or []]
+    singles = (prof.get("tpo") or {}).get("single_prints") or []
+    out: list[dict[str, Any]] = []
+    for o in sorted((flow or {}).get("outliers") or [], key=lambda o: -abs(o["delta"])):
+        lvn = min(lvns, key=lambda at: abs(at - o["price"]), default=None)
+        single = min(singles, key=lambda at: abs(at - o["price"]), default=None)
+        if lvn is None or single is None or abs(lvn - o["price"]) > tol or abs(single - o["price"]) > tol:
+            continue
+        if any(abs(k["price"] - o["price"]) <= tol for k in out):
+            continue  # the same price from a smaller outlier
+        out.append({"price": o["price"], "delta": o["delta"], "side": o["side"], "lvn": lvn, "single_print": single})
+    return sorted(out, key=lambda k: k["price"])
 
 
 def merge(levels: list[Level], atr: float, tolerance_atr: float = CONFLUENCE_ATR) -> list[Level]:
@@ -202,9 +240,10 @@ def read(
     profile: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
     fib: dict[str, Any] | None = None,
+    flow: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The merged map of price: what is above, what is below, and where sources agree."""
-    found = merge(collect(price, atr, liquidity, zones, profile, options, fib), atr)
+    found = merge(collect(price, atr, liquidity, zones, profile, options, fib, flow), atr)
     by_distance = sorted(found, key=lambda level: level.distance_atr)
     above = [level for level in by_distance if level.side == "above"]
     below = [level for level in by_distance if level.side == "below"]
@@ -220,4 +259,5 @@ def read(
         "next_below": below[0].to_dict() if below else None,
         "confluences": [level.to_dict() for level in agreed][:4],
         "inside": inside(price, zones),
+        "key_levels": key_levels(atr, profile, flow),
     }

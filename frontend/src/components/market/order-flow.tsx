@@ -3,7 +3,7 @@
 // The auction read: the day's bias, the option book's gamma, the tape's order flow and its
 // footprint. Every number here comes from the backend's own readings; nothing is recomputed.
 
-import { Activity, Compass, Footprints, Sigma } from "lucide-react";
+import { Activity, Compass, Crosshair, Footprints, Sigma } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Empty, Loading } from "@/components/shared/states";
@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { num, pct, time } from "@/lib/format";
 import { useApi } from "@/lib/live";
-import type { DayBias, GammaExposure, OptionsPremium, OrderFlow } from "@/lib/types";
+import type { DayBias, GammaExposure, KeyLevel, OptionsPremium, OrderFlow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const TOOLTIP = { backgroundColor: "var(--popover)", color: "var(--popover-foreground)", borderRadius: 12, border: "none", boxShadow: "0 8px 30px rgb(0 0 0 / 0.16)", fontSize: 12 };
@@ -246,6 +246,16 @@ export function FlowCard({ underlying }: { underlying: string }) {
               </div>
             )}
             {data.divergence && <p className="text-[11.5px] text-muted-foreground">{data.divergence.detail}.</p>}
+            {(data.profile?.outliers ?? []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11.5px] text-muted-foreground">Delta outliers (24h):</span>
+                {data.profile!.outliers!.map((o) => (
+                  <Badge key={o.price} variant={tone(o.side)}>
+                    {num(o.price, 2)} · {o.delta > 0 ? "+" : ""}{num(o.delta, 1)}
+                  </Badge>
+                ))}
+              </div>
+            )}
             {(data.stacked ?? []).length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {data.stacked!.map((s) => (
@@ -273,6 +283,52 @@ export function FlowCard({ underlying }: { underlying: string }) {
               )}
             </div>
           </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// -- key levels ------------------------------------------------------------------------------------------
+
+/** Where a delta outlier, an LVN and a single print agree: who was aggressive, where little traded, where
+ * little time was spent. Watch for a fast rejection when price comes back to one. */
+export function KeyLevelsCard({ levels, price }: { levels: KeyLevel[] | undefined; price: number }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <Crosshair className="size-4 text-primary" /> Key levels
+        </CardTitle>
+        <span className="text-[11.5px] text-muted-foreground">delta outlier + LVN + single print at one price</span>
+      </CardHeader>
+      <CardContent className="text-[12.5px]">
+        {!levels?.length ? (
+          <p className="text-[11.5px] text-muted-foreground">
+            None right now: no delta outlier sits on both an LVN and a single print.
+          </p>
+        ) : (
+          <ul className="space-y-1.5">
+            {levels.map((k) => {
+              const away = price ? (100 * (k.price - price)) / price : null;
+              return (
+                <li key={k.price} className="flex flex-wrap items-center gap-2">
+                  <span className="num font-semibold">{num(k.price, 2)}</span>
+                  {away != null && (
+                    <span className={cn("num text-[11.5px]", away >= 0 ? "text-loss" : "text-profit")}>
+                      {away >= 0 ? "+" : ""}{away.toFixed(2)}%
+                    </span>
+                  )}
+                  <Badge variant={tone(k.side)}>
+                    delta {k.delta > 0 ? "+" : ""}{num(k.delta, 1)}
+                  </Badge>
+                  <span className="num text-[11.5px] text-muted-foreground">
+                    LVN {num(k.lvn, 2)} · single print {num(k.single_print, 2)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </CardContent>
     </Card>

@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  CandlestickSeries,
   ColorType,
   createChart,
   LineSeries,
   LineStyle,
-  AreaSeries,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
@@ -15,23 +15,13 @@ import {
 } from "lightweight-charts";
 
 import { CHART_FONT, chartTheme, chartThemeOptions, useChartTheme } from "@/lib/theme";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Compass,
-  Eye,
-  EyeOff,
-  Maximize2,
-  RefreshCw,
-  TrendingDown,
-  TrendingUp,
-} from "lucide-react";
+import { Maximize2, TrendingUp } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { num, signed, usd } from "@/lib/format";
+import { signed, usd } from "@/lib/format";
 import type { Bar, HorizontalClusterItem, TrendlineItem } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 interface TrendlineStructureChartProps {
   bars: Bar[];
@@ -46,11 +36,26 @@ interface TrendlineStructureChartProps {
   className?: string;
 }
 
+/** One rung of the ladder: a trendline at where it is now, or a flat level. */
+interface Rung {
+  price: number;
+  pct: number;
+  what: string;
+  touches: number;
+  line?: TrendlineItem;
+}
+
+const PER_SIDE = 3;
+
+function describe(c: HorizontalClusterItem): string {
+  if (c.kind === "support") return "Old lows";
+  if (c.kind === "resistance") return "Old highs";
+  return "Level hit from both sides";
+}
+
 /**
- * Dedicated Simple Line Structure Chart for Trendlines and Multi-Swing Cross-Levels.
- * - Simple close-price line chart (NO candlestick mixture).
- * - Rock-solid zoom-invariant rendering (Lightweight-charts native LineSeries & PriceLines).
- * - Trendlines and levels NEVER warp, jump, or move when zooming in or out.
+ * The trendlines and flat levels as a ladder: the nearest three above and below price in plain words,
+ * then a candle chart with only the nearest of each side drawn. Every line at once read as noise.
  */
 export function TrendlineStructureChart({
   bars,
@@ -66,34 +71,14 @@ export function TrendlineStructureChart({
 }: TrendlineStructureChartProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const mainLineSeriesRef = useRef<ISeriesApi<"Area"> | null>(null);
+  const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const trendlineSeriesRefs = useRef<ISeriesApi<"Line">[]>([]);
   const priceLineRefs = useRef<IPriceLine[]>([]);
 
   // Bumped every time the chart is rebuilt (a height or timezone change). Everything that fills
   // the chart depends on it, so a rebuild is always followed by a refill — without it the new
-  // chart stays empty of its line, trendlines and levels until their own data happens to change.
+  // chart stays empty of its candles and lines until their own data happens to change.
   const [built, setBuilt] = useState(0);
-
-  // Toggles for the dedicated chart
-  const [showSupportRays, setShowSupportRays] = useState(true);
-  const [showResistanceRays, setShowResistanceRays] = useState(true);
-  const [showCrossLevels, setShowCrossLevels] = useState(true);
-  const [hoverData, setHoverData] = useState<{ time?: string; price?: number } | null>(null);
-
-  // Stats
-  const supportCount = useMemo(() => trendlines.filter((t) => t.kind === "support").length, [trendlines]);
-  const resistanceCount = useMemo(() => trendlines.filter((t) => t.kind === "resistance").length, [trendlines]);
-
-  const nearestSupport = useMemo(() => {
-    const list = trendlines.filter((t) => t.kind === "support" && t.distance_pct <= 0);
-    return list.length ? list.reduce((prev, curr) => (curr.distance_pct > prev.distance_pct ? curr : prev)) : null;
-  }, [trendlines]);
-
-  const nearestResistance = useMemo(() => {
-    const list = trendlines.filter((t) => t.kind === "resistance" && t.distance_pct >= 0);
-    return list.length ? list.reduce((prev, curr) => (curr.distance_pct < prev.distance_pct ? curr : prev)) : null;
-  }, [trendlines]);
 
   // Clean data sorted by time
   const sortedBars = useMemo(() => {
@@ -108,6 +93,32 @@ export function TrendlineStructureChart({
     }
     return out;
   }, [bars]);
+
+  const price = sortedBars.length ? sortedBars[sortedBars.length - 1].close : currentPrice;
+
+  // A broken trendline is no longer a level; a flat level price crossed still is (it changes side).
+  const { above, below } = useMemo(() => {
+    if (!price) return { above: [] as Rung[], below: [] as Rung[] };
+    const rungs: Rung[] = [
+      ...trendlines
+        .filter((t) => t.status !== "broken")
+        .map((t) => ({
+          price: t.current_price,
+          pct: 100 * (t.current_price / price - 1),
+          what: `${t.slope >= 0 ? "Rising" : "Falling"} ${t.kind} trendline`,
+          touches: t.touches,
+          line: t,
+        })),
+      ...clusters.map((c) => ({ price: c.price, pct: 100 * (c.price / price - 1), what: describe(c), touches: c.touches })),
+    ];
+    return {
+      above: rungs.filter((r) => r.pct >= 0).sort((a, b) => a.pct - b.pct).slice(0, PER_SIDE),
+      below: rungs.filter((r) => r.pct < 0).sort((a, b) => b.pct - a.pct).slice(0, PER_SIDE),
+    };
+  }, [clusters, price, trendlines]);
+
+  const resistance = above[0];
+  const support = below[0];
 
   // The appearance follows the system; a switch restyles the chart without rebuilding it.
   const theme = useChartTheme();
@@ -163,28 +174,13 @@ export function TrendlineStructureChart({
     chartRef.current = chart;
     setBuilt((n) => n + 1);  // the chart is empty: every effect that fills it now runs again
 
-    // Clean close price Area/Line series (NO candles)
-    const area = chart.addSeries(AreaSeries, {
-      lineColor: "#2563eb",
-      topColor: "rgba(37, 99, 235, 0.14)",
-      bottomColor: "rgba(37, 99, 235, 0.01)",
-      lineWidth: 2,
-      priceLineVisible: true,
-      lastValueVisible: true,
-      crosshairMarkerVisible: true,
-    });
-    mainLineSeriesRef.current = area;
-
-    // Crosshair hover listener
-    chart.subscribeCrosshairMove((param) => {
-      if (!param.time || !param.seriesData.get(area)) {
-        setHoverData(null);
-        return;
-      }
-      const data = param.seriesData.get(area) as { value?: number } | undefined;
-      const d = new Date((param.time as number) * 1000);
-      const timeStr = `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-      setHoverData({ time: timeStr, price: data?.value });
+    candleSeriesRef.current = chart.addSeries(CandlestickSeries, {
+      upColor: "#00b852",
+      downColor: "#eb5757",
+      borderVisible: false,
+      wickUpColor: "#00b852",
+      wickDownColor: "#eb5757",
+      priceFormat: { type: "price", precision: 1, minMove: 0.1 },
     });
 
     const handleResize = () => {
@@ -200,142 +196,88 @@ export function TrendlineStructureChart({
       chartRef.current = null;
       // Every series and price line belonged to the chart just removed. Held on to, the next mount
       // would hand the new chart handles into the old one and lightweight-charts would throw.
-      mainLineSeriesRef.current = null;
+      candleSeriesRef.current = null;
       trendlineSeriesRefs.current = [];
       priceLineRefs.current = [];
     };
   }, [height, timezone]);
 
-  // Set line chart data
   useEffect(() => {
-    if (!mainLineSeriesRef.current || !sortedBars.length) return;
-    const lineData = sortedBars.map((b) => ({
-      time: b.time as UTCTimestamp,
-      value: b.close,
-    }));
-    mainLineSeriesRef.current.setData(lineData);
+    if (!candleSeriesRef.current || !sortedBars.length) return;
+    candleSeriesRef.current.setData(
+      sortedBars.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })),
+    );
   }, [built, sortedBars]);
 
-  // Render native Trendlines on the chart (rock-solid, 100% zoom-invariant)
+  // Only the nearest support and resistance: a trendline as its line and ray, a flat level as a price line.
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || !sortedBars.length) return;
-
-    // Clean up previous trendline series
-    for (const s of trendlineSeriesRefs.current) {
-      chart.removeSeries(s);
-    }
+    const candles = candleSeriesRef.current;
+    if (!chart || !candles || !sortedBars.length) return;
+    for (const s of trendlineSeriesRefs.current) chart.removeSeries(s);
+    for (const pl of priceLineRefs.current) candles.removePriceLine(pl);
     trendlineSeriesRefs.current = [];
+    priceLineRefs.current = [];
 
-    const latestBar = sortedBars[sortedBars.length - 1];
-    const latestTime = latestBar.time;
-
-    // Filter which trendlines to draw
-    const activeLines = trendlines.filter((t) => {
-      if (t.kind === "support" && !showSupportRays) return false;
-      if (t.kind === "resistance" && !showResistanceRays) return false;
-      return true;
-    });
-
-    for (const tl of activeLines) {
-      const isSupport = tl.kind === "support";
-      const strokeColor = isSupport ? "#2563eb" : "#e11d48";
-
-      // 1. Anchor segment (between start_time and end_time)
-      const anchorSeries = chart.addSeries(LineSeries, {
-        color: strokeColor,
+    const latestTime = sortedBars[sortedBars.length - 1].time;
+    for (const [rung, color, title] of [[support, "#10b981", "Support"], [resistance, "#ef4444", "Resistance"]] as const) {
+      if (!rung) continue;
+      const tl = rung.line;
+      if (!tl) {
+        priceLineRefs.current.push(
+          candles.createPriceLine({ price: rung.price, color, lineWidth: 2, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title }),
+        );
+        continue;
+      }
+      const series = chart.addSeries(LineSeries, {
+        color,
         lineWidth: 2,
-        lineStyle: LineStyle.Solid,
         priceLineVisible: false,
         lastValueVisible: false,
         crosshairMarkerVisible: false,
       });
-
-      const anchorPoints = [
+      const points = [
         { time: tl.start_time as UTCTimestamp, value: tl.start_price },
         { time: tl.end_time as UTCTimestamp, value: tl.end_price },
-      ].sort((a, b) => (a.time as number) - (b.time as number));
-
-      anchorSeries.setData(anchorPoints);
-      trendlineSeriesRefs.current.push(anchorSeries);
-
-      // 2. Projected forward ray segment (from end_time to latest candle)
-      if (latestTime > tl.end_time) {
-        const raySeries = chart.addSeries(LineSeries, {
-          color: strokeColor,
-          lineWidth: 2,
-          lineStyle: LineStyle.Dashed,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          crosshairMarkerVisible: false,
-        });
-
-        const rayPoints = [
-          { time: tl.end_time as UTCTimestamp, value: tl.end_price },
-          { time: latestTime as UTCTimestamp, value: tl.current_price },
-        ];
-
-        raySeries.setData(rayPoints);
-        trendlineSeriesRefs.current.push(raySeries);
-      }
+      ];
+      if (latestTime > tl.end_time) points.push({ time: latestTime as UTCTimestamp, value: tl.current_price });
+      series.setData(points.sort((a, b) => (a.time as number) - (b.time as number)));
+      trendlineSeriesRefs.current.push(series);
     }
-  }, [built, showResistanceRays, showSupportRays, sortedBars, trendlines]);
+  }, [built, resistance, sortedBars, support]);
 
-  // Render native Horizontal Multi-Swing Cross-Levels (rock-solid PriceLines)
-  useEffect(() => {
-    const area = mainLineSeriesRef.current;
-    if (!area) return;
+  const summary =
+    support && resistance
+      ? `Price is between support ${usd(support.price, 1)} (${signed(support.pct, 2)}%) and resistance ${usd(resistance.price, 1)} (${signed(resistance.pct, 2)}%). Closer to ${Math.abs(support.pct) <= Math.abs(resistance.pct) ? "support" : "resistance"}.`
+      : support
+        ? `No level above in view. Nearest support ${usd(support.price, 1)} (${signed(support.pct, 2)}%).`
+        : resistance
+          ? `No level below in view. Nearest resistance ${usd(resistance.price, 1)} (${signed(resistance.pct, 2)}%).`
+          : "No trendline or level found on this timeframe yet.";
 
-    // Clean up previous price lines
-    for (const pl of priceLineRefs.current) {
-      area.removePriceLine(pl);
-    }
-    priceLineRefs.current = [];
-
-    if (!showCrossLevels) return;
-
-    for (const c of clusters) {
-      const isSupport = c.kind.includes("bottom") || c.kind.includes("support");
-      const strokeColor = isSupport ? "#10b981" : "#ef4444";
-      const formattedKind = c.kind
-        .split("_")
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(" ");
-
-      const pl = area.createPriceLine({
-        price: c.price,
-        color: strokeColor,
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: `${formattedKind} (${c.touches}x)`,
-      });
-
-      priceLineRefs.current.push(pl);
-    }
-  }, [built, clusters, showCrossLevels]);
-
-  const handleResetZoom = () => {
-    chartRef.current?.timeScale().fitContent();
-  };
-
-  const displayPrice = hoverData?.price ?? (sortedBars.length ? sortedBars[sortedBars.length - 1].close : currentPrice);
+  const row = (r: Rung, nearest: boolean, tone: string) => (
+    <li key={`${r.what}${r.price}`} className={cn("flex items-center gap-3 px-3 py-1.5", nearest && "bg-secondary/60")}>
+      <span className="num w-24 font-semibold">{usd(r.price, 1)}</span>
+      <span className={cn("num w-16 text-right", tone)}>{signed(r.pct, 2)}%</span>
+      <span className="flex-1 text-muted-foreground">
+        {r.what}, {r.touches} touches
+      </span>
+      {nearest && <span className="text-[11px] font-medium text-foreground">nearest</span>}
+    </li>
+  );
 
   return (
     <Card className={`border-border/80  ${className ?? ""}`}>
       <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between pb-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="space-y-0.5">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <TrendingUp className="size-4 text-blue-600" />
-              {symbol} Trendlines & Cross-Levels Structural Chart ({interval})
-            </CardTitle>
-            <p className="text-xs text-muted-foreground">
-              Pure clean line chart with mathematically invariant diagonal rays and multi-swing price clusters. Zoom in/out without distortion.
-            </p>
-          </div>
+        <div className="space-y-0.5">
+          <CardTitle className="text-sm font-semibold flex items-center gap-2">
+            <TrendingUp className="size-4 text-blue-600" />
+            {symbol} support and resistance ({interval})
+          </CardTitle>
+          <p className="text-xs text-muted-foreground">Trendlines and flat levels from swing highs and lows, nearest first.</p>
+        </div>
 
-          {/* Timeframe Switcher */}
+        <div className="flex items-center gap-1.5">
           {onIntervalChange && (
             <div className="flex items-center rounded-lg bg-secondary/60 p-1">
               {(["15m", "1h", "1d"] as const).map((tf) => (
@@ -354,87 +296,32 @@ export function TrendlineStructureChart({
               ))}
             </div>
           )}
-        </div>
-
-        {/* Clean Layer Toggles */}
-        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             variant="outline"
             size="sm"
-            aria-pressed={showSupportRays}
-            onClick={() => setShowSupportRays((v) => !v)}
-            className={`h-7 px-2.5 text-xs ${showSupportRays ? "border-slate-300 bg-muted text-foreground" : "text-muted-foreground"}`}
-            title="Toggle Support Trendlines on Line Chart"
-          >
-            <span className="size-2 rounded-full bg-blue-500" />
-            Support ({supportCount})
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            aria-pressed={showResistanceRays}
-            onClick={() => setShowResistanceRays((v) => !v)}
-            className={`h-7 px-2.5 text-xs ${showResistanceRays ? "border-slate-300 bg-muted text-foreground" : "text-muted-foreground"}`}
-            title="Toggle Resistance Trendlines on Line Chart"
-          >
-            <span className="size-2 rounded-full bg-rose-500" />
-            Resistance ({resistanceCount})
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            aria-pressed={showCrossLevels}
-            onClick={() => setShowCrossLevels((v) => !v)}
-            className={`h-7 px-2.5 text-xs ${showCrossLevels ? "border-slate-300 bg-muted text-foreground" : "text-muted-foreground"}`}
-            title="Toggle Multi-Swing Cross Levels on Line Chart"
-          >
-            <span className="size-2 rounded-full bg-amber-500" />
-            Cross Levels ({clusters.length})
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleResetZoom}
+            onClick={() => chartRef.current?.timeScale().fitContent()}
             className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-            title="Reset Zoom / Fit Content"
+            title="Reset zoom"
+            aria-label="Reset zoom"
           >
             <Maximize2 className="size-3" />
           </Button>
         </div>
       </CardHeader>
 
-      <CardContent className="pt-0">
-        {/* Floating Mini HUD */}
-        <div className="mb-2 flex flex-wrap items-center justify-between rounded-lg bg-secondary/60 px-3 py-1.5 text-xs font-mono">
-          <div className="flex items-center gap-3">
-            <span className="font-bold text-foreground">
-              {symbol} Close: <b className="text-primary">${displayPrice ? usd(displayPrice, 1) : "—"}</b>
-            </span>
-            {hoverData?.time && (
-              <span className="text-muted-foreground text-[11px]">
-                Bar: {hoverData.time}
-              </span>
-            )}
-          </div>
+      <CardContent className="space-y-3 pt-0">
+        <p className="text-[13px]">{summary}</p>
 
-          <div className="flex items-center gap-4 text-[11px]">
-            {nearestSupport && (
-              <span className="text-blue-600">
-                Sup: <b>${usd(nearestSupport.current_price, 1)}</b> ({signed(nearestSupport.distance_pct, 2)}%)
-              </span>
-            )}
-            {nearestResistance && (
-              <span className="text-loss">
-                Res: <b>${usd(nearestResistance.current_price, 1)}</b> ({signed(nearestResistance.distance_pct, 2)}%)
-              </span>
-            )}
+        <div className="overflow-hidden rounded-lg border text-[12.5px]">
+          <div className="bg-loss-soft px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-loss">Above: resistance</div>
+          <ul>{above.slice().reverse().map((r) => row(r, r === resistance, "text-loss"))}</ul>
+          <div className="num flex items-center gap-2 border-y bg-muted px-3 py-1.5 font-semibold">
+            Price {price ? usd(price, 1) : "—"}
           </div>
+          <ul>{below.map((r) => row(r, r === support, "text-profit"))}</ul>
+          <div className="bg-profit-soft px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-profit">Below: support</div>
         </div>
 
-        {/* The Clean Chart Container */}
         <div ref={chartContainerRef} className="relative w-full rounded-lg border bg-background" style={{ height }} />
       </CardContent>
     </Card>

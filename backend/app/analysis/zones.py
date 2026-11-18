@@ -75,6 +75,7 @@ class Zone:
     first_touch_at: int | None = None
     reaction_pct: float | None = None  # the move after that first touch, the way the zone implies
     worked: bool | None = None  # None while the reaction window has not closed yet
+    cause: str = ""  # an order block's break: "choch" | "bos"
 
     @property
     def mid(self) -> float:
@@ -140,6 +141,7 @@ def order_blocks(candles: list[Candle], atr: float, timeframe: str = "15m",
             timeframe=timeframe,
             strength=round(b.displacement * max(b.volume_ratio, 0.1), 2),
             index=offset + source,
+            cause=b.kind,
         ))
     return out
 

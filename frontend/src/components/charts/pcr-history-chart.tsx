@@ -86,8 +86,16 @@ export function PcrHistoryChart({
     );
   }
 
-  const pcrValue = latest?.pcr_oi ?? 1.0;
-  const pcrStance = pcrValue >= 1.2 ? "Put Heavy (Bearish/Hedging)" : pcrValue <= 0.7 ? "Call Heavy (Bullish)" : "Balanced";
+  // Judged against its own 24h median, not a fixed 0.7/1.2: Delta's BTC book sits at 0.2-0.5 all day,
+  // so a fixed line called it "call heavy" permanently. A move away from its usual level is the news.
+  const pcrValue = latest?.pcr_oi ?? null;
+  const pcrs = chartData.map((r) => r.pcrOi).filter((v): v is number => v != null).sort((a, b) => a - b);
+  const pcrMedian = pcrs.length ? pcrs[Math.floor(pcrs.length / 2)] : null;
+  const pcrShift = pcrValue != null && pcrMedian ? pcrValue / pcrMedian - 1 : 0;
+  const pcrStance =
+    pcrValue == null || pcrMedian == null
+      ? "No reading"
+      : `${pcrShift >= 0.2 ? "Puts building" : pcrShift <= -0.2 ? "Calls building" : "Usual"} · ${pcrValue.toFixed(2)} vs 24h median ${pcrMedian.toFixed(2)}`;
 
   return (
     <Card>
@@ -99,7 +107,7 @@ export function PcrHistoryChart({
               Put/Call Ratio (PCR) & Options Book History (24h)
             </CardTitle>
             <Badge
-              variant={pcrValue >= 1.2 ? "loss" : pcrValue <= 0.7 ? "profit" : "default"}
+              variant="default"
               className="text-[10px]"
             >
               {pcrStance}

@@ -39,11 +39,11 @@ function Split({ s }: { s: LabStrategy }) {
     <div className="space-y-1.5">
       <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-secondary">
         {s.taken > 0 && <div className="rounded-full bg-primary" style={{ width: `${took}%` }} />}
-        {s.skipped > 0 && <div className="flex-1 rounded-full bg-slate-300 dark:bg-slate-600" />}
+        {s.skipped > 0 && <div className="flex-1 rounded-full bg-muted-foreground/50" />}
       </div>
       <div className="flex justify-between text-[11px] text-muted-foreground">
         <span><span className="mr-1 inline-block size-2 rounded-full bg-primary" />account took {s.taken} · <R v={s.taken_r} digits={1} /></span>
-        <span><span className="mr-1 inline-block size-2 rounded-full bg-slate-300 dark:bg-slate-600" />only lab {s.skipped} · <R v={s.skipped_r} digits={1} /></span>
+        <span><span className="mr-1 inline-block size-2 rounded-full bg-muted-foreground/50" />only lab {s.skipped} · <R v={s.skipped_r} digits={1} /></span>
       </div>
     </div>
   );

@@ -5,9 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from app.market.delta import Candle
+from app.strategies.a_plus_auction import APlusAuction
 from app.strategies.base import Context
 from app.strategies.exhaustion_fade import ExhaustionFade
 from app.strategies.flow_breakout import FlowBreakout
+from app.strategies.key_level_rejection import KeyLevelRejection
+from app.strategies.order_block_retest import OrderBlockRetest
 from app.strategies.sweep_absorption import SweepAbsorption
 from app.strategies.value_area_return import ValueAreaReturn
 
@@ -82,3 +85,44 @@ def test_a_stop_inside_the_costs_is_refused() -> None:
     assert tight.side is None and "inside the 0.39%" in tight.reason
     wide = trade(Context("BTCUSD", "BTC", "5m", c, cost_pct=0.13), -1, 73_700.0, 71_600.0, "broke down", 1.5)
     assert wide.side == "sell"
+
+
+def test_a_key_level_rejection_needs_the_level_and_the_tape_behind_it() -> None:
+    c = [*bars([101.0] * 29), Candle(T + 29 * 300, 100.6, 100.8, 99.9, 100.7, 10.0)]  # dips to 99.9, closes back up
+    structure = {"atr": 2.0, "profile": {"session": {"lvn": [100.0]}, "tpo": {"single_prints": [100.1]}},
+                 "nearby": {"above": [{"price": 104.0, "label": "pool"}]}}
+    outlier = {"price": 100.0, "delta": 40.0, "side": "buy"}
+    flow = {"ready": True, "events": [], "profile": {"outliers": [outlier]}, "series": [{"time": c[-1].time, "delta": 5.0}]}
+    d = KeyLevelRejection().decide(ctx(c, flow=flow, structure=structure))
+    assert d.side == "buy" and d.stop < 99.9 and d.target == 104.0
+    selling = flow | {"series": [{"time": c[-1].time, "delta": -5.0}]}
+    assert "not behind" in KeyLevelRejection().decide(ctx(c, flow=selling, structure=structure)).reason
+    no_lvn = structure | {"profile": {"tpo": {"single_prints": [100.1]}}}
+    assert KeyLevelRejection().decide(ctx(c, flow=flow, structure=no_lvn)).side is None
+
+
+def test_a_plus_needs_the_pattern_at_yesterdays_value_edge_and_an_oi_wall_together() -> None:
+    c = bars([99.3] * 30)
+    event = {"kind": "absorption", "side": "bullish", "time": c[-1].time, "price": 99.0, "detail": "selling absorbed at 99"}
+    flow = {"ready": True, "events": [event]}
+    d = APlusAuction().decide(ctx(c, flow=flow, bias=bias(levels=LEVELS | {"put_wall": 99.1})))
+    assert d.side == "buy" and d.stop < 99.0 and d.target == 100.0
+    assert "OI wall" in APlusAuction().decide(ctx(c, flow=flow, bias=bias())).reason  # VAL, but the wall is at 94
+
+
+def test_an_order_block_is_retested_only_as_one_of_the_three_setups() -> None:
+    c = [*bars([101.0] * 29, step=900), Candle(T + 29 * 900, 101.0, 101.3, 100.4, 101.2, 10.0)]
+    ob = {"kind": "ob", "direction": "bull", "low": 100.0, "high": 100.5, "created_at": T, "first_touch_at": c[-1].time, "cause": "bos"}
+    fvg = {"kind": "fvg", "direction": "bull", "low": 100.5, "high": 100.9, "created_at": T + 900, "first_touch_at": c[-1].time}
+    sweep = {"direction": "low", "level": 100.1, "extreme": 100.0, "bar_time": T}
+
+    def structure(zones: list, sweeps: list) -> dict:
+        return {"zones": {"zones": zones}, "liquidity": {"sweeps": sweeps}, "nearby": {"above": [{"price": 104.0, "label": "pool"}]}}
+
+    assert OrderBlockRetest().decide(ctx(c, structure=structure([ob], []))).side is None  # a plain OB
+    for s, why in ((structure([ob | {"cause": "choch"}], []), "CHoCH"), (structure([ob], [sweep]), "liquidity grab"),
+                   (structure([ob, fvg], []), "FVG")):
+        d = OrderBlockRetest().decide(ctx(c, structure=s))
+        assert d.side == "buy" and why in d.reason and d.stop < 100.0 and d.target == 104.0
+    lost = [*c[:-1], Candle(c[-1].time, 101.0, 101.3, 100.2, 100.3, 10.0)]  # closed back inside the block
+    assert OrderBlockRetest().decide(ctx(lost, structure=structure([ob | {"cause": "choch"}], []))).side is None

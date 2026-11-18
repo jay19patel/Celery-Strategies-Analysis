@@ -20,7 +20,7 @@ import { PriceChart, type ChartMarker, type Level } from "@/components/charts/pr
 import { TrendlineStructureChart } from "@/components/charts/trendline-structure-chart";
 import { AiBriefCard } from "@/components/desk/ai-brief-card";
 import { DirectPerpPanel } from "@/components/desk/direct-perp-panel";
-import { BiasCard, FlowCard, FootprintCard, GexCard } from "@/components/market/order-flow";
+import { BiasCard, FlowCard, FootprintCard, GexCard, KeyLevelsCard } from "@/components/market/order-flow";
 import { PageHeader } from "@/components/shared/page";
 import { Rolling } from "@/components/shared/rolling";
 import { LoadError, Loading } from "@/components/shared/states";
@@ -334,6 +334,9 @@ export default function MarketDeskPage() {
       });
       structure.nearby?.below?.slice(0, 3).forEach((l) => {
         list.push({ price: l.price, label: l.label, color: "#10b981", dashed: true });
+      });
+      structure.nearby?.key_levels?.forEach((k) => {
+        list.push({ price: k.price, label: "Key level", color: "#d946ef" });
       });
     }
     // The current leg's retracements; the golden pocket (0.5-0.618) drawn solid.
@@ -912,6 +915,7 @@ export default function MarketDeskPage() {
         <BiasCard underlying={underlying} />
         <GexCard underlying={underlying} />
       </div>
+      <KeyLevelsCard levels={structure?.nearby?.key_levels} price={currentPrice} />
       <FlowCard underlying={underlying} />
       <FootprintCard underlying={underlying} />
 

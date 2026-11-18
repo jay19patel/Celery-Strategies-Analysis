@@ -271,7 +271,7 @@ class MarketDesk:
             price = self.feed.spot(underlying) or view["price"]
             return view | {"nearby": nearby.read(
                 price, view["atr"], view["liquidity"], view["zones"], view["profile"],
-                self.summary(underlying), view.get("fibonacci"),
+                self.summary(underlying), view.get("fibonacci"), (await self.flow(underlying)).get("profile"),
             )}
         rows = await self._rows(symbol, STRUCTURE_BARS)
         if not rows:
@@ -301,7 +301,7 @@ class MarketDesk:
         price = self.feed.spot(underlying) or view["price"]
         return view | {"nearby": nearby.read(
             price, view["atr"], view["liquidity"], view["zones"], view["profile"],
-            self.summary(underlying), view.get("fibonacci"),
+            self.summary(underlying), view.get("fibonacci"), (await self.flow(underlying)).get("profile"),
         )}
 
     async def trendlines(self, underlying: str, interval: str = "15m", limit: int = 500) -> dict[str, Any]:

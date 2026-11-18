@@ -741,6 +741,15 @@ export interface NearbyLevelItem {
   distance_pct?: number;
 }
 
+/** A delta outlier, an LVN and a TPO single print at one price (`analysis/nearby.key_levels`). */
+export interface KeyLevel {
+  price: number;
+  delta: number;
+  side: "buy" | "sell";
+  lvn: number;
+  single_print: number;
+}
+
 export interface TrendlineItem {
   id: string;
   kind: "support" | "resistance";
@@ -846,6 +855,7 @@ export interface MarketStructure {
   nearby: {
     above?: NearbyLevelItem[];
     below?: NearbyLevelItem[];
+    key_levels?: KeyLevel[];
   };
   smc?: {
     bias?: string;
@@ -999,7 +1009,7 @@ export interface OrderFlow {
   stacked?: { side: "buy" | "sell"; low: number; high: number; levels: number }[];
   events?: FlowEvent[];
   divergence?: { side: "bullish" | "bearish"; detail: string } | null;
-  profile?: { ready: boolean; poc?: number; buyers_at?: number | null; sellers_at?: number | null; rows?: { price: number; bought: number; sold: number; delta: number }[] };
+  profile?: { ready: boolean; poc?: number; buyers_at?: number | null; sellers_at?: number | null; rows?: { price: number; bought: number; sold: number; delta: number }[]; outliers?: { price: number; delta: number; side: "buy" | "sell" }[] };
   book_imbalance?: number | null;
   footprint?: FootprintBar[];
 }

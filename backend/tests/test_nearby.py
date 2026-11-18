@@ -162,12 +162,13 @@ def test_every_source_reaches_the_map():
         PRICE, ATR,
         liquidity=liquidity(pools=[pool(104, "high")], levels=[{"price": 106, "label": "Prev day high", "name": "PDH"}]),
         zones={"zones": [zone(108, 112)]},
-        profile={"session": {"poc": 114, "value_high": 116, "value_low": 94},
-                 "naked_pocs": [{"price": 118, "label": "Mon"}]},
+        profile={"session": {"poc": 114, "value_high": 116, "value_low": 94, "lvn": [96]},
+                 "naked_pocs": [{"price": 118, "label": "Mon"}], "tpo": {"single_prints": [92]}},
         options={"call_wall": 122, "put_wall": 90, "max_pain": 124},
+        flow={"outliers": [{"price": 88, "delta": -40.0, "side": "sell"}]},
     )
     kinds = {level["kind"] for level in view["above"] + view["below"]}
-    assert kinds == {"pool", "reference", "zone", "poc", "value", "naked", "wall"}
+    assert kinds == {"pool", "reference", "zone", "poc", "value", "naked", "wall", "lvn", "single", "delta"}
     assert all(level["kind_label"] for level in view["above"])
 
 
@@ -200,3 +201,14 @@ def test_the_map_reads_the_keys_the_profile_actually_emits():
     assert {"poc", "value"} <= got, "the session profile did not reach the map"
     assert {"pool", "reference"} <= got, "liquidity did not reach the map"
     assert nearby.read(price, atr, liq, zns, prof)["ready"] is True
+
+
+def test_a_key_level_needs_the_delta_outlier_the_lvn_and_the_single_print_together():
+    prof = {"session": {"lvn": [99.6]}, "previous": {"lvn": [110.0]}, "tpo": {"single_prints": [99.9, 105.0]}}
+    flow = {"outliers": [{"price": 99.8, "delta": 50.0, "side": "buy"},
+                         {"price": 99.7, "delta": 20.0, "side": "buy"},  # the same price, smaller
+                         {"price": 105.0, "delta": -60.0, "side": "sell"}]}  # a single print, no LVN
+    assert nearby.key_levels(ATR, prof, flow) == [
+        {"price": 99.8, "delta": 50.0, "side": "buy", "lvn": 99.6, "single_print": 99.9}]
+    assert nearby.read(PRICE, ATR, profile=prof, flow=flow)["key_levels"][0]["price"] == 99.8
+    assert nearby.key_levels(ATR, prof, {"outliers": []}) == []

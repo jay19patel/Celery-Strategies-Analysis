@@ -88,6 +88,13 @@ def test_minutes_fold_into_bars_with_their_footprint_merged() -> None:
     assert bar["bid_depth"] == 100
 
 
+def test_a_price_with_far_more_delta_than_the_rest_is_a_delta_outlier() -> None:
+    bars = [{"levels": [[100 + i, 2, 1] for i in range(10)] + [[105.5, 1, 30]]}]
+    p = flow.profile(bars)
+    assert p["outliers"] == [{"price": 105.5, "delta": -29.0, "side": "sell"}]
+    assert flow.profile([{"levels": [[100 + i, 2, 1] for i in range(10)]}])["outliers"] == []
+
+
 def test_imbalances_are_read_on_the_diagonal_and_stack_into_zones() -> None:
     levels = [[100, 1, 2], [101, 9, 1], [102, 9, 1], [103, 9, 1], [105, 50, 0]]  # 104 never traded
     found = flow.imbalances(levels, step=1.0)

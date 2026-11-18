@@ -9,7 +9,8 @@ moved price — measured, not estimated from candles.
                     still closed up (bullish), or the mirror — someone passive took it all
     exhaustion      a new extreme on climax volume and delta, then within `EXHAUST_WINDOW` bars a
                     close back through that bar's middle with delta turned — the push ran out
-    delta profile   delta by price over the window: where each side was aggressive
+    delta profile   delta by price over the window: where each side was aggressive, and its
+                    OUTLIERS — prices whose |delta| is `OUTLIER`x the average, at most `MAX_OUTLIERS`
 
 Pure and deterministic: rows in, numbers out. Every reading names the bar and the numbers it came
 from, so a strategy, the dashboard and a backtest all get the same answer.
@@ -28,6 +29,8 @@ ONE_SIDED = 0.25  # |delta| / volume that counts as one-sided
 QUIET_RANGE = 0.6  # range against its mean that counts as "price did not move"
 EXHAUST_WINDOW = 2
 SWING = 20  # bars an extreme is measured over
+OUTLIER = 3.0  # |delta| at a price against the profile's average |delta| that counts as an outlier
+MAX_OUTLIERS = 5
 
 
 def fold(rows: list[dict[str, Any]], minutes: int) -> list[dict[str, Any]]:
@@ -156,11 +159,15 @@ def profile(bars: list[dict[str, Any]]) -> dict[str, Any]:
     poc = max(rows, key=lambda r: r[1][0] + r[1][1])[0]
     most_bought = max(rows, key=lambda r: r[1][0] - r[1][1])
     most_sold = min(rows, key=lambda r: r[1][0] - r[1][1])
+    mean = statistics.fmean(abs(v[0] - v[1]) for _, v in rows)
+    outliers = sorted((r for r in rows if mean > 0 and abs(r[1][0] - r[1][1]) >= OUTLIER * mean),
+                      key=lambda r: -abs(r[1][0] - r[1][1]))[:MAX_OUTLIERS]
     return {
         "ready": True, "poc": poc,
         "buyers_at": most_bought[0] if most_bought[1][0] > most_bought[1][1] else None,
         "sellers_at": most_sold[0] if most_sold[1][1] > most_sold[1][0] else None,
         "rows": [{"price": p, "bought": round(v[0], 4), "sold": round(v[1], 4), "delta": round(v[0] - v[1], 4)} for p, v in rows],
+        "outliers": [{"price": p, "delta": round(v[0] - v[1], 4), "side": "buy" if v[0] > v[1] else "sell"} for p, v in outliers],
     }
 
 
