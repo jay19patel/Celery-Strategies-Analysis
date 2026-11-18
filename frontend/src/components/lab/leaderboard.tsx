@@ -13,7 +13,7 @@ export function Leaderboard({ strategies, label }: { strategies: LabStrategy[]; 
     <ResponsiveContainer width="100%" height={Math.max(160, data.length * 34 + 24)}>
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 56, bottom: 4, left: 0 }} barCategoryGap={8}>
         <XAxis type="number" tickFormatter={(v) => rText(Number(v), 0)} tick={{ fontSize: 11, fill: "var(--chart-text)" }} tickLine={false} axisLine={false} />
-        <YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 12, fill: "var(--foreground)" }} tickLine={false} axisLine={false} />
+        <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 12, fill: "var(--foreground)" }} tickLine={false} axisLine={false} />
         <ReferenceLine x={0} stroke="var(--chart-ref)" />
         <Tooltip
           cursor={{ fill: "var(--chart-grid)" }}

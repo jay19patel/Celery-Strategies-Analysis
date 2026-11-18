@@ -19,7 +19,7 @@ export function OverlapMatrix({ pairs, order, label }: { pairs: LabPair[]; order
         <table className="border-separate border-spacing-0.5 text-xs">
           <thead>
             <tr>
-              <th />
+              <th className="sticky left-0 z-10 bg-card" />
               {names.map((c) => (
                 <th key={c} className="h-28 w-14 align-bottom font-normal text-muted-foreground">
                   <span className="inline-block max-h-28 truncate [writing-mode:vertical-rl] rotate-180" title={label(c)}>{label(c)}</span>
@@ -30,31 +30,34 @@ export function OverlapMatrix({ pairs, order, label }: { pairs: LabPair[]; order
           <tbody>
             {names.map((r) => (
               <tr key={r}>
-                <th className="max-w-40 truncate pr-2 text-left font-medium" title={label(r)}>{label(r)}</th>
+                <th className="sticky left-0 z-10 max-w-40 truncate bg-card pr-2 text-left font-medium" title={label(r)}>{label(r)}</th>
                 {names.map((c) => {
-                  if (r === c) return <td key={c} className="h-12 w-14 rounded-md bg-secondary/50" />;
+                  if (r === c) return <td key={c} className="h-12 w-14 min-w-14 rounded-md bg-secondary/50" />;
                   const p = pair(r, c);
-                  if (!p) return <td key={c} className="h-12 w-14 rounded-md text-center text-muted-foreground/50">·</td>;
+                  if (!p) return <td key={c} className="h-12 w-14 min-w-14 rounded-md text-center text-muted-foreground/50">·</td>;
                   const rowIsA = p.a === r;
                   const won = rowIsA ? p.a_won : p.b_won;
                   const lost = rowIsA ? p.b_won : p.a_won;
                   const decided = won + lost;
                   const lean = decided ? (won - lost) / decided : 0;
-                  const strength = decided ? Math.round(12 + 48 * Math.abs(lean)) : 0;
+                  const strength = lean ? Math.round(12 + 48 * Math.abs(lean)) : 0;  // a tie leans nowhere: grey
                   const background = strength
                     ? `color-mix(in srgb, var(${lean > 0 ? "--profit" : "--loss"}) ${strength}%, transparent)`
                     : "var(--secondary)";
                   return (
                     <Tooltip key={c}>
                       <TooltipTrigger asChild>
-                        <td className="h-12 w-14 cursor-default rounded-md text-center leading-tight" style={{ background }}>
+                        <td className="h-12 w-14 min-w-14 cursor-default rounded-md text-center leading-tight" style={{ background }}>
                           {p.opposite ? (
                             <>
                               <div className="num text-[13px] font-semibold">{won}–{lost}</div>
                               <div className="text-[10px] text-muted-foreground">{p.opposite} opp</div>
                             </>
                           ) : (
-                            <div className="text-[10px] text-muted-foreground">{p.overlaps}× together</div>
+                            <>
+                              <div className="num text-[12px] text-muted-foreground">{p.overlaps}×</div>
+                              <div className="text-[10px] text-muted-foreground">no opp</div>
+                            </>
                           )}
                         </td>
                       </TooltipTrigger>
@@ -83,7 +86,7 @@ export function OverlapMatrix({ pairs, order, label }: { pairs: LabPair[]; order
         <span className="flex items-center gap-1.5">
           <span className="inline-block size-3 rounded" style={{ background: "color-mix(in srgb, var(--loss) 50%, transparent)" }} /> column strategy was right more often
         </span>
-        <span className="flex items-center gap-1.5"><span className="inline-block size-3 rounded bg-secondary" /> tie, or they only ever agreed</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block size-3 rounded bg-secondary" /> tie, or never opposite</span>
         <span>Hover a cell for the full story.</span>
       </div>
     </div>
