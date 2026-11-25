@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -10,7 +11,9 @@ from sqlmodel import select
 
 from app.core.db import session
 from app.core.models import Structure
+from app.market.options import OptionQuote
 from app.options import decay
+from app.options.pricing import bs_price
 from app.settings import StrategyConfig
 from app.trading.autotrader import AutoTrader
 from tests.conftest import load_quotes
@@ -36,6 +39,21 @@ def test_a_calm_market_leaves_premium_worth_selling_and_a_wild_one_does_not() ->
     ranked = [c["ev_on_risk_pct"] for c in calm]
     assert ranked == sorted(ranked, reverse=True)
     assert found(3.0) == []  # moving at 300%, nothing that far is safe to sell for what it bids
+
+
+def test_a_far_strike_bidding_pennies_is_not_paid_for_the_fat_tail() -> None:
+    """19 Nov, BTC 63,393.7 at 58% realised, 7.65h out: 0.6 for the 66,800/67,200 call spread is
+    positive under the lognormal (3 sigma) but not against a 3 sigma move's measured ~1% chance."""
+    now, spot, vol, hours = time.time(), 63_393.7, 0.584, 7.65
+    expiry = now + hours * 3600
+    sell = OptionQuote("C-BTC-66800", "BTC", "call", 66_800, expiry, mark=1.6, bid=1.6, ask=1.8)
+    wing = OptionQuote("C-BTC-67200", "BTC", "call", 67_200, expiry, mark=1.0, bid=0.8, ask=1.0)
+    lognormal = bs_price("call", spot, 66_800, vol, hours) - bs_price("call", spot, 67_200, vol, hours)
+    assert 0.6 - lognormal > 0  # what the scan used to sell
+    assert decay.candidates([sell, wing], spot, now, vol, lambda price: 0.0, 100) == []
+    paid = replace(sell, bid=6.0, ask=6.2, mark=6.0)  # 1.25% of the width clears the ~1.1% tail
+    [c] = decay.candidates([paid, wing], spot, now, vol, lambda price: 0.0, 100)
+    assert c["pop"] <= 1 - decay.TAIL / c["sigmas"] ** 3 + 1e-4
 
 
 def test_without_a_realised_vol_nothing_is_offered() -> None:

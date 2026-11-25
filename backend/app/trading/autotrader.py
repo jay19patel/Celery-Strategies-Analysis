@@ -248,6 +248,10 @@ class AutoTrader:
                 qty = lots_for_risk(account.equity * x, choice, s)
                 if qty < 1:
                     raise Refused(f"{x * s.risk_per_trade_pct:g}% of equity {account.equity:,.2f} does not cover one lot's worst case {unit_risk(choice):,.2f}")
+                if (shown := self._shown_lots(plan)) is not None and shown < qty:
+                    if shown < 1:
+                        raise Refused("the book shows less than one lot on a leg")
+                    qty = shown
                 view = await self.trading.open(broker, plan, qty, "auto", f"auto-{dec.id}", dec.id, f"{why}: {', '.join(choice['reasons'][:4])}")
                 orders[broker] = {"structure_id": view["id"], "status": view["status"], "qty": qty, "error": view["error"], "sized": sized}
             except (Refused, BrokerError) as exc:
@@ -257,6 +261,17 @@ class AutoTrader:
         dec.action = "open" if opened else "skip"
         refusals = "; ".join(f"{b}: {o.get('refused') or o.get('error') or o.get('status')}" for b, o in orders.items() if b not in opened)
         dec.reason = why + (f" — opened on {', '.join(opened)}" if opened else "") + (f" — {refusals}" if refusals else "")
+
+    def _shown_lots(self, plan: Plan) -> int | None:
+        """Lots the thinnest leg's touch shows, None when the feed shows no size. An IOC fills that and
+        no more, so a larger order fills part of a leg and unwinds the rest, paying fees for nothing."""
+        lots = []
+        for leg in plan.legs:
+            q = self.desk.feed.quote(leg.symbol)
+            size = q and (q.ask_size if leg.side == "buy" else q.bid_size)
+            if size is not None:
+                lots.append(int(size // leg.ratio))
+        return min(lots) if lots else None
 
     @staticmethod
     def decisions(underlying: str = "", action: str = "", limit: int = 50) -> list[dict[str, Any]]:

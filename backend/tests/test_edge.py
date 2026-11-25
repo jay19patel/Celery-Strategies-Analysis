@@ -57,8 +57,8 @@ def _closed(i: int, strategy: str, pnl: float, broker: str = "paper", source: st
 
 def test_automatic_sizing_reads_the_strategies_own_record_and_the_brokers_drawdown(env: Any) -> None:
     for i in range(40):
-        _closed(i, "ema_9_15", [-10.0, 3.0, -8.0, -5.0][i % 4])  # -0.5R a trade
-    x, why = env.trading.risk_scale("paper", "ema_9_15", 10_000.0)
+        _closed(i, "pcr_options", [-10.0, 3.0, -8.0, -5.0][i % 4])  # -0.5R a trade
+    x, why = env.trading.risk_scale("paper", "pcr_options", 10_000.0)
     assert x == 0 and "measured losing" in why
     for i in range(5):
         _closed(100 + i, "supertrend", 5.0, source="manual")  # a click is not the strategy's record

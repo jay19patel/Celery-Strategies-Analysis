@@ -11,8 +11,10 @@ gap-through-the-strike to a known amount and lets it trade on real money.
 A candidate must be all of:
     far        at least `MIN_SIGMAS` standard deviations away at REALISED volatility over the
                hours left — distance measured in what the market is actually moving, not in its IV
-    paid       positive expected value after fees under a driftless lognormal at that volatility,
-               held to settlement: the credit, less what the spread is worth at expiry, less fees
+    paid       positive expected value after fees, held to settlement: the credit, less what the
+               spread is worth at expiry, less fees. What it is worth is the lognormal price at that
+               volatility, never less than the width times the measured tail (`TAIL`): crypto moves
+               past 3-4 sigma 10-50x as often as the lognormal says, so far strikes bid pennies for it
     tradeable  a bid on the sold leg within the spread limit, an ask on the bought one
 
 Ranked by expected value per unit of maximum loss. Pure: quotes in, candidates out.
@@ -28,6 +30,10 @@ from app.market.options import OptionQuote
 from app.options.pricing import YEAR_HOURS, bs_price, norm_cdf
 
 MIN_SIGMAS = 1.5
+# One-sided chance of settling k realised sigmas past spot is about TAIL / k**3 (the inverse cubic law):
+# BTC and ETH 15m bars over a year, 1h to 8h ahead, measured 0.23 / k**3 from 2 to 6 sigma; ETH ran
+# to 0.3 at 3 sigma, so that is the floor.
+TAIL = 0.3
 MAX_CANDIDATES = 6
 
 
@@ -64,13 +70,14 @@ def candidates(
         if credit <= fees:
             continue
         # What the spread is worth at expiry, on average, at the volatility the market is showing.
-        owed = bs_price(q.kind, spot, q.strike, vol, hours) - bs_price(q.kind, spot, wing.strike, vol, hours)
+        tail = TAIL / sigmas**3
+        owed = max(bs_price(q.kind, spot, q.strike, vol, hours) - bs_price(q.kind, spot, wing.strike, vol, hours), tail * width)
         ev = credit - owed - fees
         if ev <= 0:
             continue
         breakeven = q.strike + credit if q.kind == "call" else q.strike - credit
         z = (math.log(breakeven / spot) + 0.5 * sigma * sigma) / sigma
-        pop = norm_cdf(z) if q.kind == "call" else 1 - norm_cdf(z)
+        pop = min(norm_cdf(z) if q.kind == "call" else 1 - norm_cdf(z), 1 - tail)
         max_loss = width - credit + fees
         cv = q.contract_value
         out.append({

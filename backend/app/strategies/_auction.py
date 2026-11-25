@@ -48,11 +48,3 @@ def fresh(ctx: Context, kind: str) -> list[dict[str, Any]]:
     events = (ctx.flow or {}).get("events") or []
     since = ctx.candles[-FRESH_BARS].time if len(ctx.candles) >= FRESH_BARS else 0
     return [e for e in events if e["kind"] == kind and e["time"] >= since]
-
-
-def near(price: float, levels: dict[str, Any]) -> tuple[str, float] | None:
-    for name in ("vah", "val", "poc", "call_wall", "put_wall", "flip"):
-        at = levels.get(name)
-        if isinstance(at, int | float) and at > 0 and abs(price / at - 1) * 100 <= NEAR_PCT:
-            return name, float(at)
-    return None

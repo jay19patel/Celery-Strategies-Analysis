@@ -7,7 +7,6 @@ from typing import Any
 from app.market.delta import Candle
 from app.strategies.a_plus_auction import APlusAuction
 from app.strategies.base import Context
-from app.strategies.exhaustion_fade import ExhaustionFade
 from app.strategies.flow_breakout import FlowBreakout
 from app.strategies.key_level_rejection import KeyLevelRejection
 from app.strategies.order_block_retest import OrderBlockRetest
@@ -49,15 +48,6 @@ def test_sweep_absorption_needs_both_the_sweep_and_the_absorption_at_it() -> Non
     unswept = {"liquidity": {"sweeps": []}, "nearby": {}}
     assert SweepAbsorption().decide(ctx(c, flow=flow, structure=unswept)).side is None
     assert SweepAbsorption().decide(ctx(c, flow={"ready": True, "events": []}, structure=swept)).side is None
-
-
-def test_exhaustion_is_faded_only_at_one_of_the_days_levels() -> None:
-    c = bars([100.0] * 29 + [101.0])
-    at_vah = {"kind": "exhaustion", "side": "bearish", "time": c[-1].time, "price": 101.2, "detail": "buying climax at 101.2"}
-    d = ExhaustionFade().decide(ctx(c, flow={"ready": True, "events": [at_vah], "profile": {}}, bias=bias()))
-    assert d.side == "sell" and d.target == 100.0 and d.stop > 101.2
-    nowhere = at_vah | {"price": 103.5}
-    assert ExhaustionFade().decide(ctx(c, flow={"ready": True, "events": [nowhere], "profile": {}}, bias=bias())).side is None
 
 
 def test_a_breakout_is_followed_only_on_a_trend_day_with_the_tape_behind_it() -> None:

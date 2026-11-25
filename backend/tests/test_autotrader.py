@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -73,6 +74,16 @@ async def test_rules_alone_open_the_best_candidate_sized_by_risk(env: Any) -> No
 
 
 
+
+
+async def test_lots_never_exceed_what_the_thinnest_leg_shows(env: Any) -> None:
+    """21 Nov: 118 lots against a wing showing 1 filled 1, unwound, and failed five cycles running."""
+    for sym, q in list(env.feed.book.items()):
+        env.feed.book[sym] = replace(q, bid_size=2.0, ask_size=2.0)  # risk alone sizes 3
+    d = await make(env).decide("BTC", ["paper"])
+    assert d["action"] == "open", d["reason"]
+    [st] = opened()
+    assert st.qty == d["orders"]["paper"]["qty"] == 2
 
 
 async def test_a_broker_with_no_room_opens_nothing_but_the_strategies_are_still_evaluated_for_the_lab(env: Any) -> None:

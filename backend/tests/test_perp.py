@@ -55,6 +55,25 @@ async def test_the_guard_closes_at_the_stop_and_at_the_target(perp: Any) -> None
     assert won["status"] == "closed" and won["close_reason"].startswith("target") and won["pnl"] > 0
 
 
+async def test_a_position_left_by_a_deleted_strategy_is_still_guarded(perp: Any) -> None:
+    """26 Nov: exhaustion_fade was deleted with an ETH short still open on the server."""
+    guard = Guard(perp.trading, perp.settings, perp.hub)
+    view = await perp.trading.open_directional("paper", "BTC", "sell", 5, 80_500, 79_000, "trend_4h_short", "auto", "req-perp-gone", "")
+    from app.core.db import session
+    from app.core.models import Structure
+
+    with session() as s:
+        st = s.get(Structure, view["id"])
+        assert st is not None
+        st.strategy = "exhaustion_fade"
+        s.add(st)
+        s.commit()
+    perp.feed.set_perp(80_600, bid=80_599.5, ask=80_600.5)
+    await guard.check_structures()
+    closed = perp.trading.structure(view["id"])
+    assert closed["status"] == "closed" and closed["close_reason"].startswith("stop loss")
+
+
 async def test_the_guard_closes_after_the_maximum_hold(perp: Any) -> None:
     from app.core.db import session
     from app.core.models import Structure

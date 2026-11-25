@@ -34,6 +34,7 @@ class DecayParams(Params):
 
 class ExpiryDecay(OptionStrategy):
     name = "expiry_decay"
+    version = 2  # v2: a far strike must pay for the measured fat tail, not only the lognormal
     label = "Expiry Decay Spread"
     view, premium, risk = "neutral", "credit", "defined"
     summary = "Sell an option still bid far out of the money in the last hours, buy the next strike beyond it, hold to settlement."
