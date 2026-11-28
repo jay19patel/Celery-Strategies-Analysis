@@ -76,6 +76,21 @@ async def test_rules_alone_open_the_best_candidate_sized_by_risk(env: Any) -> No
 
 
 
+async def test_the_most_expected_per_unit_risked_wins_and_too_little_is_not_worth_the_slot(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(autotrader_mod, "MIN_EDGE", -1e9)  # every built structure through, to compare them
+    d = await make(env).decide("BTC", ["paper"])
+    passed = [c for c in d["candidates"] if c.get("status") == "candidate"]
+    assert len(passed) >= 2, d["candidates"]
+    assert d["strategy"] == max(passed, key=autotrader_mod._edge)["strategy"]
+
+    for st in opened():
+        await env.trading.close(st.id)
+    monkeypatch.setattr(autotrader_mod, "MIN_EDGE", 1e9)
+    d = await make(env).decide("BTC", ["paper"])
+    assert d["action"] == "skip" and not opened()
+    assert any("not worth the slot" in (c.get("status") or "") for c in d["candidates"])
+
+
 async def test_lots_never_exceed_what_the_thinnest_leg_shows(env: Any) -> None:
     """21 Nov: 118 lots against a wing showing 1 filled 1, unwound, and failed five cycles running."""
     for sym, q in list(env.feed.book.items()):

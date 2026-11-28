@@ -44,6 +44,9 @@ log = logging.getLogger(__name__)
 INTERVAL_MINUTES = 15
 MIN_SCORE = 60  # the regime fit a strategy needs before it is built
 MAX_CANDIDATES = 3
+# The least expected value after fees, per unit of the worst case, worth the account's one slot on an
+# underlying: an expiry decay spread risking 20 for an expected 0.2 is not worth holding it.
+MIN_EDGE = 0.02
 REGIME_KEYS = ("label", "direction", "direction_parts", "metrics", "notes", "gamma")
 
 
@@ -56,8 +59,9 @@ def lots_for_risk(equity: float, assessment: dict[str, Any], s: Settings) -> int
 
 
 def _edge(c: dict[str, Any]) -> float:
+    """Expected value at realised volatility after fees both ways, per unit of the worst case."""
     a = c["analysis"]
-    ev = a.get("expected_value_realised") or 0.0
+    ev = (a.get("expected_value_realised") or 0.0) - (a.get("round_trip_fees") or 0.0)
     return ev / a["max_loss"] if a["max_loss"] else ev
 
 
@@ -193,12 +197,19 @@ class AutoTrader:
             if name in stopped:
                 entry["status"] = "stopped out on this underlying earlier today: not re-entered until tomorrow"
                 continue
+            if not s.strategy_brokers(name):
+                entry["status"] = "lab only: switched to trade on no broker"
+                continue
             if plugin.premium == "credit" and (event := s.event_between(ctx.now, expiry)):
                 entry["status"] = f"scheduled event at {event} UTC before expiry"
                 continue
+            if (e := _edge(assessment)) < MIN_EDGE:
+                entry["status"] = f"expected {100 * e:+.1f}% of its worst case after fees, under {100 * MIN_EDGE:g}%: not worth the slot"
+                continue
             entry["status"] = "candidate"
             passing.append(assessment | {"score": score, "reasons": reasons})
-        passing.sort(key=lambda c: (c["score"], _edge(c)), reverse=True)
+        # The regime score is the gate; among those through it, the most expected per unit risked wins.
+        passing.sort(key=lambda c: (_edge(c), c["score"]), reverse=True)
         dec.candidates = considered
         top = passing[:MAX_CANDIDATES]
         chosen = top[0] if top else None
@@ -242,7 +253,7 @@ class AutoTrader:
                 continue
             try:
                 account = await self.trading.brokers[broker].account()
-                x, sized = self.trading.risk_scale(broker, plan.strategy, account.equity)
+                x, sized = self.trading.risk_scale(broker, plan.strategy, account.equity, plan.underlying)
                 if x <= 0:
                     raise Refused(sized)
                 qty = lots_for_risk(account.equity * x, choice, s)

@@ -16,7 +16,6 @@ class FlowBreakout(Strategy):
     target_rule = "the gamma wall that way if it pays, else 2x the risk"
     interval = "5m"
     lookback = 120
-    default_on = True
     wants_flow = True
     wants_bias = True
     Params = AuctionParams

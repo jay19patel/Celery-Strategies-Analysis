@@ -2,17 +2,21 @@
 (the mark plus slippage only when that side is empty), refuses a fill beyond the order's limit, and
 charges the fee the exchange's product spec states. Its cash lives in SQLite, so it survives
 restarts; equity is that cash plus every open leg marked at its live quote.
+
+A perpetual held through a funding settlement pays (or receives) funding as on the exchange
+(`charge_funding`): without it a position held for days looks better on paper than it is.
 """
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Awaitable, Callable
 
 from sqlmodel import col, delete, select
 
 from app.brokers.base import Account, Fill, LegOrder
-from app.core.db import session
+from app.core.db import kv_get, kv_set, session
 from app.core.models import Leg, OrderRecord, PaperAccount, Structure
 from app.errors import BrokerError, Refused
 from app.market.feed import MarketFeed
@@ -21,6 +25,8 @@ from app.options.assess import FeeRate, leg_fee
 from app.settings import Settings
 
 HELD = ("opening", "open", "closing", "error")
+FUNDING_SECONDS = 8 * 3600  # Delta settles perpetual funding at 00:00, 08:00 and 16:00 UTC
+FUNDING_KEY = "paper:funding_at"  # the last settlement charged
 
 
 class PaperBroker:
@@ -123,6 +129,46 @@ class PaperBroker:
 
     async def unprotect(self, symbol: str, order_id: str) -> None:
         return None
+
+    async def charge_funding(self, now: float | None = None) -> str:
+        """Funding on every open paper perpetual for each settlement since the last one charged, at
+        the live rate on the live mark: a long pays a positive rate, a short receives it. A position
+        opened after a settlement does not pay it. Booked into the leg's entry fee, so the cash, the
+        structure's P&L and its valuation all carry it."""
+        now = time.time() if now is None else now
+        due = math.floor(now / FUNDING_SECONDS) * FUNDING_SECONDS
+        last = kv_get(FUNDING_KEY)
+        if last is None or due <= last:
+            if last is None:
+                kv_set(FUNDING_KEY, due)  # the first run starts the count: nothing before it is known
+            return "nothing due"
+        self._row()
+        with session() as s:
+            held = s.exec(select(Structure, Leg).join(Leg, col(Leg.structure_id) == Structure.id).where(
+                Structure.broker == self.name, Structure.status == "open", Leg.kind == "perp",
+                col(Leg.entry_price).is_not(None), col(Leg.exit_price).is_(None),
+            )).all()
+            charges = []
+            for st, leg in held:
+                first = max(last + FUNDING_SECONDS, math.ceil(st.opened_at / FUNDING_SECONDS) * FUNDING_SECONDS)
+                payments = 0 if first > due else int((due - first) // FUNDING_SECONDS) + 1
+                if not payments:
+                    continue
+                perp = self.feed.perp(st.underlying)
+                if perp is None:
+                    return f"no fresh {st.underlying} price to charge funding on: retried"  # nothing booked, nothing skipped
+                rate = float(perp.stats.get("funding_rate_pct") or 0.0)
+                amount = (1 if leg.side == "buy" else -1) * rate / 100 * perp.mark * leg.size * leg.contract_value * payments
+                charges.append((leg, amount))
+            acct = s.get(PaperAccount, 1)
+            for leg, amount in charges:
+                leg.entry_fee += amount
+                acct.cash -= amount
+                s.add(leg)
+            s.add(acct)
+            s.commit()
+        kv_set(FUNDING_KEY, due)
+        return f"funding on {len(charges)} position(s): {sum(a for _, a in charges):+,.4f} paid"
 
     async def lookup(self, client_order_id: str) -> Fill | None:
         with session() as s:

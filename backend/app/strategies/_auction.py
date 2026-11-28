@@ -45,6 +45,9 @@ def trade(ctx: Context, side: int, stop: float, target: float, why: str, min_rr:
 
 
 def fresh(ctx: Context, kind: str) -> list[dict[str, Any]]:
+    """Events of the last `FRESH_BARS` closed bars — none from the bar forming after the one decided
+    on: the trade enters at that bar's close, and a backtest of it could not see them."""
     events = (ctx.flow or {}).get("events") or []
     since = ctx.candles[-FRESH_BARS].time if len(ctx.candles) >= FRESH_BARS else 0
-    return [e for e in events if e["kind"] == kind and e["time"] >= since]
+    until = ctx.candles[-1].time if ctx.candles else 0
+    return [e for e in events if e["kind"] == kind and since <= e["time"] <= until]

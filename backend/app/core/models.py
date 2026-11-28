@@ -68,6 +68,9 @@ class Structure(SQLModel, table=True):
     initial_stop: float | None = None
     peak_price: float | None = None
     stop_moves: int = 0
+    # The fill against the price decided on, in R of the worst case: > 0 better than planned. A
+    # perpetual's against its signal close, a structure's against its plan's prices; None for a click.
+    slippage_r: float | None = None
 
 
 class Leg(SQLModel, table=True):
@@ -166,8 +169,7 @@ class DayRisk(SQLModel, table=True):
 
 
 class OptionsHistory(SQLModel, table=True):
-    """One row per underlying per minute: what the ATM IV and put/call charts draw, and what
-    `pcr_options` compares the book with. Kept 30 days."""
+    """One row per underlying per minute: what the ATM IV and put/call charts draw. Kept 30 days."""
 
     underlying: str = Field(primary_key=True)
     ts: float = Field(primary_key=True)

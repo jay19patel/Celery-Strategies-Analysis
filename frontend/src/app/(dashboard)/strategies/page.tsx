@@ -212,7 +212,9 @@ function StrategyCard({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant={on ? "profit" : "default"}>{on ? "on" : "off"}</Badge>
-          <Badge variant={s.config.live ? "solid" : "outline"}>{s.config.live ? "paper + live" : "paper only"}</Badge>
+          <Badge variant={s.config.live ? "solid" : "outline"}>
+            {[s.config.paper && "paper", s.config.live && "live"].filter(Boolean).join(" + ") || "lab only"}
+          </Badge>
           {s.interval && <Badge variant="outline" className="num">{s.interval}</Badge>}
           {s.risk && <Badge variant={s.risk === "defined" ? "primary" : "warn"}>{s.risk} risk</Badge>}
           <Badge variant={verdict.tone}>{verdict.text}</Badge>
@@ -221,7 +223,7 @@ function StrategyCard({
       </CardHeader>
 
       <CardContent className="mt-auto space-y-3 pt-0 text-xs">
-        <div className="grid grid-cols-3 gap-2 rounded-lg bg-secondary/60 p-2.5 text-[11px]">
+        <div className="grid grid-cols-2 gap-2 rounded-lg bg-secondary/60 p-2.5 text-[11px] sm:grid-cols-4">
           <div>
             <div className="text-muted-foreground">Automatic trades</div>
             <div className="num font-semibold">{s.record.trades_r}</div>
@@ -234,6 +236,12 @@ function StrategyCard({
             <div className="text-muted-foreground">95% range</div>
             <div className="num font-semibold">
               {s.record.ci_low_r == null ? "—" : `${s.record.ci_low_r.toFixed(2)} to ${(s.record.ci_high_r ?? 0).toFixed(2)}R`}
+            </div>
+          </div>
+          <div>
+            <div className="text-muted-foreground">Fill vs plan</div>
+            <div className={cn("num font-semibold", (s.slippage_r ?? 0) < 0 && "text-loss")}>
+              {s.slippage_r == null ? "—" : `${s.slippage_r >= 0 ? "+" : ""}${s.slippage_r.toFixed(3)}R`}
             </div>
           </div>
         </div>
@@ -258,6 +266,20 @@ function StrategyCard({
           ))}
         </div>
         {on && s.underlyings_on.length === 0 && <Notice tone="loss">On, but off for every symbol: it will never trade.</Notice>}
+
+        <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-medium">Trade on paper</div>
+            <p className="text-[11px] text-muted-foreground">
+              Off, it opens nothing on the paper account and is still measured in the Strategy Lab.
+            </p>
+          </div>
+          {busy("paper") ? (
+            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          ) : (
+            <Switch checked={s.config.paper} onCheckedChange={(v) => change(s.name, { paper: v }, "paper")} aria-label={`${s.label} on paper`} />
+          )}
+        </div>
 
         <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
           <div className="min-w-0">

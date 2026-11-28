@@ -22,6 +22,7 @@ export interface ParamSchema {
 
 export interface StrategyConfig {
   enabled: boolean;
+  paper: boolean;
   live: boolean;
   underlyings: string[];
   params: Record<string, unknown>;
@@ -53,6 +54,8 @@ export interface StrategyInfo {
   /** the brokers its automatic entries go to */
   brokers: Broker[];
   record: StrategyRecord;
+  /** average fill against the price it decided on, in R; > 0 better than planned */
+  slippage_r: number | null;
   latest: { strategy?: string; symbol?: string; bar_time?: number; at?: number; reason: string; decision?: DirectionalDecision | null }[];
 }
 

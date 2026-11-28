@@ -33,8 +33,40 @@ def test_size_follows_the_measurement_and_real_money_waits_for_proof() -> None:
     assert x == 0 and "not proven on paper" in why
     assert edge.scale(edge.measure([-1.0, 0.3, -0.8, -0.5] * 10), 2.0, False)[0] == 0
     assert edge.scale(edge.measure([0.9, -1.0, 1.0, -1.0] * 10), 2.0, False)[0] == 0.5  # losing a little, unproven
+    x, why = edge.scale(edge.measure([0.9, -1.0, 1.0, -1.0] * 13), 2.0, False)  # 52 trades, still losing a little
+    assert x == 0 and "still losing after 52" in why
     x, _ = edge.scale(edge.measure([1.0, -0.5, 0.8, 0.6] * 10), 2.0, real_money=True)
     assert 1.0 <= x <= edge.MAX_SCALE  # proven: a quarter Kelly, capped
+
+
+def test_a_record_that_has_not_lost_enough_is_never_sized_up() -> None:
+    """30 far-strike credits winning pennies: the range is above zero, but the downside is unsampled."""
+    pennies = edge.measure([0.003] * 30)
+    assert pennies["ci_low_r"] > 0 and pennies["verdict"] == "unproven"
+    assert edge.scale(pennies, 2.0, real_money=False) == (1.0, "")
+    assert edge.scale(pennies, 2.0, real_money=True)[0] == 0
+    few_losses = edge.measure([0.5] * 31 + [-1.0] * (edge.MIN_LOSSES - 1))
+    assert few_losses["ci_low_r"] > 0 and few_losses["verdict"] == "unproven"
+    assert edge.measure([0.5] * 31 + [-1.0] * edge.MIN_LOSSES)["verdict"] == "positive"
+
+
+def test_the_most_violent_stretch_of_the_year_halves_the_risk() -> None:
+    import math
+    import random
+
+    rng = random.Random(3)
+
+    def closes(daily_vols: list[float]) -> list[float]:
+        out = [100.0]
+        for v in daily_vols:
+            out.append(out[-1] * math.exp(rng.gauss(0, v / math.sqrt(365))))
+        return out
+
+    calm_then_storm = closes([0.4] * 330 + [1.6] * 35)
+    x, why = edge.vol_scale(calm_then_storm)
+    assert x == 0.5 and "top 20%" in why
+    assert edge.vol_scale(closes([1.6] * 35 + [0.4] * 330)) == (1.0, "")  # the storm is over
+    assert edge.vol_scale(closes([1.6] * 60)) == (1.0, "")  # too short a history to rank
 
 
 def test_a_drawdown_from_the_peak_cuts_the_risk_but_never_stops_it() -> None:
@@ -45,20 +77,34 @@ def test_a_drawdown_from_the_peak_cuts_the_risk_but_never_stops_it() -> None:
     assert edge.drawdown_scale(0.30)[0] == 0.25
 
 
-def _closed(i: int, strategy: str, pnl: float, broker: str = "paper", source: str = "auto") -> None:
+def _closed(i: int, strategy: str, pnl: float, broker: str = "paper", source: str = "auto", version: int | None = None) -> None:
     from app.core.db import session
     from app.core.models import Structure
 
     with session() as s:
         s.add(Structure(id=f"{strategy}-{i}", broker=broker, underlying="BTC", strategy=strategy, source=source, status="closed",
-                        expiry=0.0, qty=1, pnl=pnl, max_loss=10.0, take_profit_pct=0, stop_loss_pct=0, opened_at=i, closed_at=i + 1.0))
+                        expiry=0.0, qty=1, pnl=pnl, max_loss=10.0, take_profit_pct=0, stop_loss_pct=0, opened_at=i, closed_at=i + 1.0,
+                        strategy_version=version))
         s.commit()
+
+
+def test_a_changed_rule_is_not_sized_on_the_old_rules_record(env: Any) -> None:
+    from app.strategies import registry
+
+    current = registry.get("flow_breakout").version
+    assert current > 1
+    for i in range(40):
+        _closed(i, "flow_breakout", [-10.0, 3.0, -8.0, -5.0][i % 4], version=current - 1)  # the old rule lost
+    assert env.trading.risk_scale("paper", "flow_breakout", 10_000.0) == (1.0, "")
+    for i in range(40):
+        _closed(100 + i, "flow_breakout", [-10.0, 3.0, -8.0, -5.0][i % 4], version=current)
+    assert env.trading.risk_scale("paper", "flow_breakout", 10_000.0)[0] == 0
 
 
 def test_automatic_sizing_reads_the_strategies_own_record_and_the_brokers_drawdown(env: Any) -> None:
     for i in range(40):
-        _closed(i, "pcr_options", [-10.0, 3.0, -8.0, -5.0][i % 4])  # -0.5R a trade
-    x, why = env.trading.risk_scale("paper", "pcr_options", 10_000.0)
+        _closed(i, "key_level_rejection", [-10.0, 3.0, -8.0, -5.0][i % 4])  # -0.5R a trade
+    x, why = env.trading.risk_scale("paper", "key_level_rejection", 10_000.0)
     assert x == 0 and "measured losing" in why
     for i in range(5):
         _closed(100 + i, "supertrend", 5.0, source="manual")  # a click is not the strategy's record

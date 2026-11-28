@@ -7,8 +7,10 @@ each enabled strategy once per new closed bar. Late is stale: a bar that closed 
 ago (the engine was down) is skipped, not traded.
 
 There is one position per symbol per broker, so strategies firing on the same bar compete for one
-slot. The best reward-to-risk after costs takes it and the rest are refused by name: first-come
-would hand the slot to whichever strategy runs on the faster bar, not the one with the better trade.
+slot. The strategy with the best measured expectancy takes it (once it has `edge.MIN_TRADES` trades;
+an unmeasured one counts as zero), then the best reward-to-risk after costs — a far target is not an
+edge by itself — and the rest are refused by name: first-come would hand the slot to whichever
+strategy runs on the faster bar, not the one with the better trade.
 
 Each strategy sets its own stop and target. The size comes from the stop: the position whose loss
 there is `risk_per_trade_pct` of that broker's equity (`TradingService.perp_size`).
@@ -34,6 +36,7 @@ from app.market.options import PERPETUALS
 from app.settings import Settings
 from app.strategies import registry
 from app.strategies.base import Context, Decision, Strategy, net_rr
+from app.trading.edge import MIN_TRADES
 from app.trading.lab import Lab, trade_id
 from app.trading.risk import day_start, trading_day
 from app.trading.service import TradingService
@@ -43,7 +46,6 @@ log = logging.getLogger(__name__)
 BASE_READ = 3_400  # minutes: enough for the longest lookback (200 x 15m) plus slack for holes
 FLOW_MINUTES = 5  # the tape is read in 5-minute bars, the timeframe the flow strategies trade
 BIAS_GATE = 0.5  # a day's bias this strong refuses a signal against it
-OPTIONS_HOURS = 8.0  # the recorded options book handed to a strategy that reads it
 FUNDING_HOURS = 8.0  # Delta charges funding every eight hours
 
 
@@ -108,6 +110,9 @@ class StrategyRunner:
             if decision.side and (against := await self._against_bias(underlying, decision.side)):
                 self._readout(name, symbol, bar_time, decision, f"{decision.reason} — {against}")
                 continue
+            if decision.side and not s.strategy_brokers(name):
+                self._readout(name, symbol, bar_time, decision, f"{decision.reason} — not traded: no broker with automatic entries on takes it (lab only)")
+                continue  # it must not take the slot from a strategy that trades
             self._readout(name, symbol, bar_time, decision, decision.reason)
             if decision.side:
                 fired.append((strategy, decision, bar_time))
@@ -138,7 +143,6 @@ class StrategyRunner:
             symbol=symbol, underlying=underlying, interval=strategy.interval,
             candles=candles(bars[-strategy.lookback:]),
             outlook=await self.market.outlook(underlying) if strategy.wants_outlook else {},
-            options_history=await asyncio.to_thread(self.market.options_history, underlying, OPTIONS_HOURS) if strategy.wants_options_history else [],
             structure=await self.market.structure(underlying) if strategy.wants_structure else {},
             flow=await self.market.flow(underlying, FLOW_MINUTES) if strategy.wants_flow else {},
             bias=await self.market.bias(underlying) if strategy.wants_bias else {},
@@ -178,6 +182,7 @@ class StrategyRunner:
     async def _trade(self, underlying: str, symbol: str, fired: list[tuple[Strategy, Decision, int]], s: Settings) -> str:
         """The best signal on this symbol gets the slot; every other one is refused by name."""
         fee = 2 * self.trading.desk.cached_fee(symbol).taker * 100
+        measured = {f[0].name: self.trading.record(f[0].name) for f in fired}
 
         def edge(f: tuple[Strategy, Decision, int]) -> float:
             strategy, d = f[0], f[1]
@@ -185,7 +190,11 @@ class StrategyRunner:
             cost = fee + self._funding_pct(underlying, strategy.max_hold_hours)
             return net_rr(100 * abs((d.target or entry) - entry) / entry, 100 * abs(entry - (d.stop or entry)) / entry, cost)
 
-        fired.sort(key=edge, reverse=True)
+        def expectancy(f: tuple[Strategy, Decision, int]) -> float:
+            m = measured[f[0].name]
+            return float(m["expectancy_r"] or 0.0) if m["trades_r"] >= MIN_TRADES else 0.0
+
+        fired.sort(key=lambda f: (expectancy(f), edge(f)), reverse=True)
         best_strategy, best, bar_time = fired[0]
         best_name = best_strategy.name
         # A signal that does not trade is shown live and not stored: only opens and errors are kept.
@@ -204,7 +213,7 @@ class StrategyRunner:
             try:
                 b = self.trading.brokers[broker]
                 account = await b.account()
-                x, sized = self.trading.risk_scale(broker, best_name, account.equity)
+                x, sized = self.trading.risk_scale(broker, best_name, account.equity, underlying)
                 if x <= 0:
                     raise Refused(sized)
                 cv = await self.trading.desk.contract_value(symbol)
@@ -216,6 +225,7 @@ class StrategyRunner:
                 view = await self.trading.open_directional(
                     broker, underlying, best.side or "", qty, best.stop or 0.0, best.target or 0.0,
                     best_name, "auto", f"{best_name}:{symbol}:{bar_time}", best.reason, best_strategy.max_hold_hours,
+                    signal_price=best.entry,
                 )
                 orders[broker] = {"structure_id": view["id"], "status": view["status"], "qty": qty, "error": view["error"], "sized": sized}
             except (Refused, BrokerError) as exc:

@@ -16,7 +16,6 @@ class SweepAbsorption(Strategy):
     target_rule = "the next level the market desk sees, else 2x the risk"
     interval = "5m"
     lookback = 120
-    default_on = True
     wants_flow = True
     wants_structure = True
     Params = AuctionParams

@@ -91,3 +91,37 @@ def test_the_backtest_trails_the_stop_as_the_live_guard_does() -> None:
 def test_a_stop_fills_past_its_trigger() -> None:
     [t] = simulate(LongOnce(), bars((100, 100, 100, 100), (100, 103, 98, 101)), "BTCUSD", "BTC", 0.0, stop_slippage_pct=0.1)
     assert t.reason == "stop" and t.exit == pytest.approx(99 * 0.999)
+
+
+def test_the_more_rules_tried_the_less_the_best_one_is_believed() -> None:
+    from app.backtest.perp import deflated_sharpe
+
+    rs = [1.0, -0.5, 0.8, -1.0, 1.5, 0.2, -0.4, 0.9] * 8  # 64 trades, a modest edge
+    alone, among_twenty, among_hundreds = deflated_sharpe(rs, 1), deflated_sharpe(rs, 20), deflated_sharpe(rs, 500)
+    assert alone is not None and among_twenty is not None and among_hundreds is not None
+    assert alone > among_twenty > among_hundreds
+    assert deflated_sharpe([-1.0, 0.2] * 30, 1) < 0.5  # a losing record is not an edge however few were tried
+    assert deflated_sharpe([1.0, 2.0], 1) is None  # too few trades to say
+
+
+def test_a_grid_runs_every_combination_and_counts_the_profitable_ones() -> None:
+    from app.backtest.perp import grid
+
+    class Shifted(LongOnce):
+        def __init__(self, at: int, target_pct: float) -> None:
+            super().__init__(at)
+            self.target_pct = target_pct
+
+        @property
+        def max_hold_hours(self) -> float:
+            return 24.0
+
+        def decide(self, ctx: Context) -> Decision:
+            d = super().decide(ctx)
+            return d if not d.side else Decision("buy", "t", entry=d.entry, stop=d.stop, target=(d.entry or 0) * (1 + self.target_pct / 100))
+
+    data = bars((100, 100, 100, 100), (100, 101.5, 99.5, 101.4), (101.4, 101.6, 101.3, 101.5), (101.5, 101.6, 101.4, 101.5))
+    out = grid(lambda p: Shifted(0, p["target_pct"]), {"target_pct": [1.0, 3.0]}, data, "BTC", 0.0, 0.0)
+    assert out["combinations"] == 2
+    # 1%: target hit (+1R); 3%: never reached, still open when the data ends, so not counted
+    assert out["best"]["params"] == {"target_pct": 1.0} and out["profitable_share"] == 1.0

@@ -180,6 +180,51 @@ async def test_automatic_risk_is_capped_across_the_portfolio(env: Any) -> None:
     assert (await env.trading.open("paper", plan, 1, "auto", "req-heat-2"))["status"] == "open"
 
 
+def test_btc_and_eth_pointing_the_same_way_are_one_bet_under_the_one_way_cap() -> None:
+    from types import SimpleNamespace
+
+    from app.trading.risk import MAX_SAME_WAY_PCT, direction, portfolio_refusal
+
+    btc_long = SimpleNamespace(id="b", source="auto", underlying="BTC", strategy="x", max_loss=20.0, margin=0.0)
+    risk = 1000 * MAX_SAME_WAY_PCT / 100 - 20.0 + 1  # one over the cap together with the BTC long
+    assert "move as one" in portfolio_refusal([btc_long], "ETH", risk, 1000.0, 1, {"b": 1})
+    assert portfolio_refusal([btc_long], "ETH", risk, 1000.0, -1, {"b": 1}) == ""  # the other way hedges it
+    assert portfolio_refusal([btc_long], "ETH", risk, 1000.0, 0, {"b": 1}) == ""  # a neutral structure is neither
+    assert direction(0.3) == 1 and direction(-0.3) == -1 and direction(0.01) == 0
+
+
+async def test_an_automatic_structure_records_its_fill_against_the_plans_prices(env: Any) -> None:
+    plan = condor(env)
+    auto = await env.trading.open("paper", plan, 1, "auto", "req-slip-auto")
+    assert auto["status"] == "open"
+    assert env.trading.structure(auto["id"])["slippage_r"] == pytest.approx(0.0, abs=1e-9)  # paper fills at the plan's touch
+    # the book moves against it between the plan and the fill: the sold legs' bids drop
+    for leg in plan.legs:
+        if leg.side == "sell":
+            q = env.feed.book[leg.symbol]
+            env.feed.set_quote(leg.symbol, bid=q.bid * 0.9)
+    worse = await env.trading.open("paper", plan, 1, "manual", "req-slip-manual")
+    assert env.trading.structure(worse["id"])["slippage_r"] is None  # a click is not measured
+
+
+async def test_a_worse_fill_than_planned_is_negative_slippage(env: Any) -> None:
+    plan = condor(env)
+    for leg in plan.legs:
+        if leg.side == "sell":
+            q = env.feed.book[leg.symbol]
+            env.feed.set_quote(leg.symbol, bid=q.bid * 0.95)
+    st = await env.trading.open("paper", plan, 1, "auto", "req-slip-worse")
+    assert st["status"] == "open", st["error"]
+    assert env.trading.structure(st["id"])["slippage_r"] < 0
+
+
+async def test_a_held_position_points_the_way_its_delta_does(env: Any) -> None:
+    env.feed.set_perp(80_000, bid=79_999.5, ask=80_000.5)
+    long = await env.trading.open_directional("paper", "BTC", "buy", 5, 79_500, 81_000, "trend_4h_short", "auto", "req-way-1", "")
+    held = [s for s in env.trading._held("paper") if s.id == long["id"]]
+    assert env.trading._ways(held) == {long["id"]: 1}
+
+
 async def test_guard_takes_profit_and_stops_out(env: Any) -> None:
     guard = Guard(env.trading, env.settings, env.hub)
     win = await env.trading.open("paper", strangle(env), QTY, "manual", "req-tp-1")

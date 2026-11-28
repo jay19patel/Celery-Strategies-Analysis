@@ -16,7 +16,7 @@ Two independent apps:
   WebSocket connects to the backend's `/ws` directly.
 
 **Paper is active and auto-trading by default. Delta is opt-in, on demo by default, and its
-auto-trading is off at every engine start; a strategy reaches Delta only with its own `live` switch.**
+auto-trading is off at every engine start; a strategy reaches Delta only with its own `live` switch, paper only with its `paper` switch (off: lab only).**
 Runtime settings (39) live in SQLite and are edited on the Settings page; each strategy's
 own numbers are its `Params`, edited on the Strategies page. `.env` holds only process bootstrap (and
 LLM provider keys as a fallback to the ones saved on the Settings page). No Celery, Redis or Postgres: one process, one writer (`docs/review/04_target_architecture.md`).
@@ -132,9 +132,12 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
 14. **No unbounded loss on real money.** A structure without a bounded max loss is refused on Delta
     live; elsewhere it is sized on a move of three expected moves, not on its stop.
 15. **Size follows a measured edge.** Every fee is charged with India's 18% GST. Automatic entries
-    risk `risk_per_trade_pct` times `TradingService.risk_scale`: a strategy proven losing over 30+
-    trades (its whole 95% range in R below zero) gets nothing, one proven winning a quarter Kelly on
-    the low end of the range (1-2x), and on Delta live anything not yet proven on paper gets nothing.
+    risk `risk_per_trade_pct` times `TradingService.risk_scale`, read on the strategy's current
+    `version` only: a strategy proven losing over 30+ trades (its whole 95% range in R below zero),
+    or still losing on average after 50, gets nothing; one proven winning — with at least 5 losses
+    in its record — a quarter Kelly on the low end of the range (1-2x); and on Delta live anything
+    not yet proven on paper gets nothing.
+    The underlying's 30-day realised volatility in the top 20% of its year halves the risk.
     A drawdown of 10% from the broker's equity peak halves the risk, 20% quarters it, and
     `max_drawdown_pct` (25%) stops every entry and closes every position until resumed by hand.
 16. **Bars are fitted to the mark.** A stored traded bar never leaves its mark-price bar's range by
@@ -146,7 +149,9 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
 18. **Stop all stops.** The kill switch (`risk.kill_state`, in the database) refuses every entry on
     every broker, manual included, until resumed; then every position is closed.
 19. **The portfolio caps automatic risk.** Per broker, automatic entries hold one position per
-    underlying across every family, and their worst cases stay within `MAX_HEAT_PCT` (4%) of equity.
+    underlying across every family, their worst cases stay within `MAX_HEAT_PCT` (4%) of equity,
+    and those pointing the same way across underlyings within `MAX_SAME_WAY_PCT` (3%): BTC and ETH
+    are one bet. Paper perpetuals pay funding at each 8h settlement, as on the exchange.
 20. **The desk matches the exchange.** Delta positions are reconciled with open structures at start
     and every 5 minutes; a mismatch blocks Delta entries until they agree. It never trades to fix one.
 
@@ -186,6 +191,8 @@ invalidates in `lib/live.tsx`.
 make install               # .venv with the backend, npm install for the dashboard
 make check                 # ruff, eslint, tsc, pytest
 cd backend && ../.venv/bin/python -m app.backtest.perp trend_4h_short --underlying BTC   # perp backtest on stored bars (live exits)
+cd backend && ../.venv/bin/python -m app.backtest.perp breakout_4h_long --grid '{"channel": [40, 55, 70]}' --trials 25   # robustness + deflated Sharpe
+cd backend && ../.venv/bin/python -m app.backtest.options --underlying BTC   # option strategies replayed on data/chains
 ```
 
 Tests run the engine's parts over a real captured option chain (`tests/fixtures/btc_chain.json`)

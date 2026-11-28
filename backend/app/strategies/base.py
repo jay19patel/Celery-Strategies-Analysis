@@ -51,7 +51,6 @@ class Context:
     structure: dict[str, Any] = field(default_factory=dict)  # when it wants_structure
     flow: dict[str, Any] = field(default_factory=dict)  # the tape's reading (`analysis.flow`), when it wants_flow
     bias: dict[str, Any] = field(default_factory=dict)  # the day's bias (`analysis.bias`), when it wants_bias
-    options_history: list[dict[str, Any]] = field(default_factory=list)  # when it wants_options_history
     cost_pct: float = 0.0  # one round trip, % of notional: fees both ways, the spread and expected funding
 
 
@@ -136,7 +135,6 @@ class Strategy(ABC):
     # to that trail than it saves: off for those, and their stop stays where the strategy set it.
     trails: ClassVar[bool] = True
     wants_outlook: ClassVar[bool] = False
-    wants_options_history: ClassVar[bool] = False
     wants_structure: ClassVar[bool] = False
     wants_flow: ClassVar[bool] = False
     wants_bias: ClassVar[bool] = False

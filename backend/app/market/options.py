@@ -255,8 +255,7 @@ def summarize(underlying: str, quotes: list[OptionQuote], spot: float | None, no
 
 
 def history_row(summary: dict[str, Any]) -> dict[str, Any]:
-    """The few numbers worth keeping every minute: the ATM IV and put/call charts, and what
-    `pcr_options` compares the book with."""
+    """The few numbers worth keeping every minute: the ATM IV and put/call charts."""
     day, near = summary["day"], summary["nearest"]
     return {
         "underlying": summary["underlying"], "ts": summary["at"], "spot": summary["spot"],

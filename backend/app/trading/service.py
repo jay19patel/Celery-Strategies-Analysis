@@ -23,6 +23,7 @@ from typing import Any
 
 from sqlmodel import col, func, select
 
+from app.analysis import resample
 from app.brokers.base import Broker, Fill, LegOrder
 from app.core.db import session
 from app.core.events import EventHub
@@ -47,6 +48,7 @@ from app.trading import edge
 from app.trading.desk import Desk
 from app.trading.risk import (
     AUTO_SOURCES,
+    direction,
     halt_reason,
     kill_state,
     portfolio_refusal,
@@ -70,6 +72,7 @@ PERP_ENTRY_SLACK = 0.002
 # 0.25R so an exchange-held stop is not re-placed on every tick. It only ever tightens.
 TRAIL_START_R, TRAIL_DISTANCE_R, TRAIL_STEP_R = 1.0, 1.0, 0.25
 PERP_CLOSE_SLACK = 0.01
+VOL_BARS = 366 * 96  # a year of 15m bars, the stored series' whole depth
 TRADE_MARGIN_PCT = 25.0  # the most of the available margin one perpetual position may take
 
 
@@ -159,6 +162,7 @@ class TradingService:
         self.settings: Any = settings  # () -> Settings
         self.hub = hub
         self.lock = asyncio.Lock()
+        self._vol: dict[str, tuple[int, tuple[float, str]]] = {}  # underlying -> (newest 15m bar, vol_scale)
 
     def book(self, symbol: str) -> tuple[float | None, float | None, float] | None:
         """(bid, ask, mark) for an option contract or a perpetual, or None when it is not fresh."""
@@ -300,6 +304,18 @@ class TradingService:
                 out[k] += units * getattr(q, k)
         return {k: round(v, 6) for k, v in out.items()}
 
+    def _ways(self, held: list[Structure]) -> dict[str, int]:
+        """Which way each held automatic structure points, from its net delta per lot now: 0 when a
+        held option has no fresh quote — unknown counts as neither way, the heat cap still holds it."""
+        out = {}
+        for st in held:
+            if st.source not in AUTO_SOURCES:
+                continue
+            legs = self._load(st.id)[1]
+            g = self.greeks(legs)
+            out[st.id] = direction(g["delta"] / (st.qty * legs[0].contract_value)) if g and legs and st.qty else 0
+        return out
+
     def view(self, st: Structure, legs: list[Leg]) -> dict[str, Any]:
         tp, sl = exit_thresholds(st)
         live = self.valuation(st, legs) if st.status in HELD else None
@@ -398,7 +414,8 @@ class TradingService:
         except BrokerError as exc:
             raise Refused(f"{broker}: cannot read the account, so no trade ({exc})") from exc
         self._check_drawdown(broker, account.equity)
-        if source in AUTO_SOURCES and (why := portfolio_refusal(held, plan.underlying, unit_risk(assessment), account.equity)):
+        way = direction(sum(leg_sign(leg.side) * leg.ratio * (leg.delta or 0.0) for leg in plan.legs))
+        if source in AUTO_SOURCES and (why := portfolio_refusal(held, plan.underlying, unit_risk(assessment), account.equity, way, self._ways(held))):
             raise Refused(f"{broker} {why}")
         need = assessment["analysis"]["margin"] + assessment["analysis"]["entry_fees"]
         if need > account.available:
@@ -439,6 +456,10 @@ class TradingService:
                 await self._abort(b, st, legs, error, unknown)
             else:
                 self._opened(st, legs)
+                if source in AUTO_SOURCES and st.max_loss:
+                    planned = sum(-leg_sign(x.side) * x.price * x.ratio * qty * x.contract_value for x in plan.legs)
+                    st.slippage_r = round((st.entry_cash - planned) / st.max_loss, 6)
+                    self._save(st)
             return self.view(st, legs)
 
     async def _enter(self, b: Broker, st: Structure, legs: list[Leg], plan: Plan) -> tuple[str, bool]:
@@ -510,20 +531,51 @@ class TradingService:
         by_margin = math.floor(available * TRADE_MARGIN_PCT / 100 * leverage / (entry * contract_value))
         return max(0, min(by_risk, by_margin, s.max_lots))
 
-    def risk_scale(self, broker: str, strategy: str, equity: float) -> tuple[float, str]:
-        """The multiple of `risk_per_trade_pct` an automatic entry gets (`trading.edge`): what the
-        strategy's automatic trades on every broker have measured, times the broker's drawdown from
-        its equity peak. Returns the multiple and why it is not 1."""
-        s: Settings = self.settings()
+    @staticmethod
+    def record(strategy: str) -> dict[str, Any]:
+        """What the strategy's automatic trades on every broker have measured (`edge.measure`), under
+        its current `version`: a changed rule earns its own record."""
         with session() as db:
             mine = db.exec(select(Structure.pnl, Structure.max_loss, Structure.margin).where(
-                Structure.strategy == strategy, Structure.source != "manual", Structure.status == "closed")).all()
+                Structure.strategy == strategy, Structure.source != "manual", Structure.status == "closed",
+                func.coalesce(Structure.strategy_version, 1) == _version(strategy),  # rows from before versions were recorded are v1
+            )).all()
+        return edge.measure([r for pnl, loss, margin in mine if (r := edge.r_multiple(pnl, loss or margin)) is not None])
+
+    def vol_scale(self, underlying: str) -> tuple[float, str]:
+        """`edge.vol_scale` on the underlying's daily closes from the stored year of 15m bars, worked
+        out again only when a newer bar has been stored."""
+        symbol = PERPETUALS[underlying]
+        newest = self.feed.latest_bar_time(symbol, "15m")
+        cached = self._vol.get(underlying)
+        if cached is None or cached[0] != newest:
+            days = resample.fold(self.feed.bars(symbol, VOL_BARS, "15m"), "15m", "1d")
+            cached = self._vol[underlying] = (newest, edge.vol_scale([d["close"] for d in days]))
+        return cached[1]
+
+    @staticmethod
+    def slippage_record(strategy: str) -> float | None:
+        """The strategy's average fill against what it decided on, in R (`Structure.slippage_r`), over
+        its current version's automatic entries."""
+        with session() as db:
+            rows = db.exec(select(Structure.slippage_r).where(
+                Structure.strategy == strategy, col(Structure.slippage_r).is_not(None),
+                func.coalesce(Structure.strategy_version, 1) == _version(strategy),
+            )).all()
+        return round(sum(rows) / len(rows), 4) if rows else None
+
+    def risk_scale(self, broker: str, strategy: str, equity: float, underlying: str = "") -> tuple[float, str]:
+        """The multiple of `risk_per_trade_pct` an automatic entry gets (`trading.edge`): the
+        strategy's `record`, times the broker's drawdown from its equity peak, times the underlying's
+        volatility (`vol_scale`). Returns the multiple and why it is not 1."""
+        s: Settings = self.settings()
+        with session() as db:
             pnls = db.exec(select(Structure.pnl).where(Structure.broker == broker, Structure.status == "closed")
                            .order_by(col(Structure.closed_at))).all()
-        rs = [r for pnl, loss, margin in mine if (r := edge.r_multiple(pnl, loss or margin)) is not None]
-        e, why_edge = edge.scale(edge.measure(rs), s.risk_per_trade_pct, broker == "delta" and s.is_real_money)
+        e, why_edge = edge.scale(self.record(strategy), s.risk_per_trade_pct, broker == "delta" and s.is_real_money)
         d, why_dd = edge.drawdown_scale(edge.drawdown(equity, [p or 0.0 for p in pnls]))
-        return e * d, "; ".join(w for w in (why_edge, why_dd) if w)
+        v, why_vol = self.vol_scale(underlying) if underlying else (1.0, "")
+        return e * d * v, "; ".join(w for w in (why_edge, why_dd, why_vol) if w)
 
     def _check_drawdown(self, broker: str, equity: float) -> None:
         """Equity `max_drawdown_pct` below its peak stops every entry on every broker."""
@@ -573,7 +625,8 @@ class TradingService:
             raise Refused(f"{broker}: cannot read the account, so no trade ({exc})") from exc
         self._check_drawdown(broker, account.equity)
         underlying = UNDERLYING_OF[symbol]
-        if source in AUTO_SOURCES and (why := portfolio_refusal(held, underlying, abs(price - stop) * qty * cv, account.equity)):
+        way = 1 if long else -1
+        if source in AUTO_SOURCES and (why := portfolio_refusal(held, underlying, abs(price - stop) * qty * cv, account.equity, way, self._ways(held))):
             raise Refused(f"{broker} {why}")
         margin = price * qty * cv / leverage
         if margin > account.available * TRADE_MARGIN_PCT / 100:
@@ -583,6 +636,7 @@ class TradingService:
     async def open_directional(
         self, broker: str, underlying: str, side: str, qty: int, stop: float, target: float,
         strategy: str, source: str, request_id: str, reason: str = "", hold_hours: float | None = None,
+        signal_price: float | None = None,
     ) -> dict[str, Any]:
         """A position on the perpetual with its strategy's own stop and target. The guard closes it
         when the mark reaches either, or after `hold_hours` (the strategy's own), else `DEFAULT_HOLD_HOURS`."""
@@ -615,6 +669,9 @@ class TradingService:
                 leg.entry_price, leg.entry_fee, leg.size = fill.price, fill.fee, fill.size
                 self._save(leg)
                 self._opened_directional(st, leg, leverage)
+                if signal_price and fill.price != stop:
+                    st.slippage_r = round((1 if side == "buy" else -1) * (signal_price - fill.price) / abs(fill.price - stop), 6)
+                    self._save(st)
                 await self._protect(b, st, leg)
             elif unknown:
                 st.status, st.error = "error", f"{error} — the order's outcome is unknown; check the exchange, then close this position"

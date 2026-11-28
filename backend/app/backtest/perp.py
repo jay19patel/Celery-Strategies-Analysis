@@ -17,15 +17,26 @@ Results are in % of notional per trade and in R (multiples of the planned risk).
 show whether the result holds across time, and a Monte Carlo reshuffle of the trades what drawdown
 the same trades could have produced in another order.
 
+Two guards against fooling yourself, both from `--grid`:
+    ROBUST   every combination of the params given is run; an edge is one most of its neighbours
+             share, not one that exists at a single setting (`grid`).
+    LUCK     the deflated Sharpe ratio: the chance the best combination's per-trade Sharpe beats the
+             best of `trials` strategies with no edge at all. Count every rule ever tried, not only
+             this grid (`--trials`): the best of twenty random rules looks like an edge.
+
     python -m app.backtest.perp supertrend --underlying BTC
+    python -m app.backtest.perp breakout_4h_long --grid '{"channel": [40, 55, 70], "stop_atr": [1.5, 2, 3]}' --trials 25
 """
 
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
+import math
 import random
 from dataclasses import dataclass
+from statistics import NormalDist
 from typing import Any
 
 from app.analysis import resample
@@ -35,6 +46,7 @@ from app.strategies.base import Context, Strategy
 from app.trading.service import TRAIL_DISTANCE_R, TRAIL_START_R, TRAIL_STEP_R
 
 FUNDING_HOURS = 8.0
+EULER = 0.5772156649
 
 
 @dataclass(frozen=True)
@@ -178,6 +190,65 @@ def report(
     }
 
 
+def sharpe(rs: list[float]) -> float:
+    """Mean over standard deviation of the per-trade R."""
+    n = len(rs)
+    if n < 2:
+        return 0.0
+    mean = sum(rs) / n
+    sd = math.sqrt(sum((r - mean) ** 2 for r in rs) / (n - 1))
+    return mean / sd if sd > 0 else 0.0
+
+
+def deflated_sharpe(rs: list[float], trials: int, trial_variance: float | None = None) -> float | None:
+    """The probability that the per-trade Sharpe of `rs` is above the best of `trials` strategies
+    with no edge (Bailey and Lopez de Prado), corrected for the trades' skew and fat tails.
+    `trial_variance` is the variance of the Sharpe across the trials; unknown, the sampling
+    variance of this one's is used."""
+    n = len(rs)
+    if n < 3 or trials < 1:
+        return None
+    sr = sharpe(rs)
+    mean = sum(rs) / n
+    sd = math.sqrt(sum((r - mean) ** 2 for r in rs) / n)
+    skew = sum((r - mean) ** 3 for r in rs) / n / sd**3 if sd else 0.0
+    kurt = sum((r - mean) ** 4 for r in rs) / n / sd**4 if sd else 3.0
+    spread = max(1e-12, 1 - skew * sr + (kurt - 1) / 4 * sr * sr)
+    nd = NormalDist()
+    var = trial_variance if trial_variance is not None else spread / (n - 1)
+    best_of_luck = 0.0 if trials == 1 else math.sqrt(max(0.0, var)) * (
+        (1 - EULER) * nd.inv_cdf(1 - 1 / trials) + EULER * nd.inv_cdf(1 - 1 / (trials * math.e)))
+    return round(nd.cdf((sr - best_of_luck) * math.sqrt(n - 1) / math.sqrt(spread)), 4)
+
+
+def grid(
+    make: Any, combos: dict[str, list[Any]], bars: list[dict[str, Any]], underlying: str, cost_pct: float, funding_pct: float,
+    stop_slippage_pct: float = 0.0, trials: int = 0,
+) -> dict[str, Any]:
+    """Every combination of `combos` (param -> values), each simulated: how many are profitable, the
+    best, and the deflated Sharpe of the best against `trials` (at least the grid's size)."""
+    names = list(combos)
+    rows, rs_of = [], []
+    for values in itertools.product(*(combos[k] for k in names)):
+        params = dict(zip(names, values, strict=True))
+        strategy = make(params)
+        trades = simulate(strategy, bars, PERPETUALS[underlying], underlying, cost_pct, funding_pct, strategy.max_hold_hours, stop_slippage_pct)
+        rs_of.append([t.r for t in trades])
+        rows.append({"params": params} | summary(trades) | {"sharpe": round(sharpe(rs_of[-1]), 4)})
+    measured = [i for i, r in enumerate(rows) if r["trades"]]
+    best = max(measured, key=lambda i: rows[i]["expectancy_r"], default=None)
+    sharpes = [r["sharpe"] for r in rows]
+    mean_sr = sum(sharpes) / len(sharpes) if sharpes else 0.0
+    var = sum((x - mean_sr) ** 2 for x in sharpes) / (len(sharpes) - 1) if len(sharpes) > 1 else None
+    return {
+        "combinations": len(rows),
+        "profitable_share": round(sum(1 for i in measured if rows[i]["expectancy_r"] > 0) / len(measured), 3) if measured else None,
+        "best": None if best is None else rows[best],
+        "deflated_sharpe": None if best is None else deflated_sharpe(rs_of[best], max(trials, len(rows)), var),
+        "rows": rows,
+    }
+
+
 def stored_bars(underlying: str, interval: str) -> list[dict[str, Any]]:
     """The strategy's own bars from the database: folded from the year of 15m bars, or from the
     month of 1m bars for a timeframe below 15m."""
@@ -202,15 +273,22 @@ def main() -> None:
     parser.add_argument("--stop-slippage-pct", type=float, default=0.05, help="how far past its trigger a stop fills, %% of price")
     parser.add_argument("--max-hold-hours", type=float, default=None, help="default: the strategy's own")
     parser.add_argument("--params", type=json.loads, default={}, help='the strategy\'s params as JSON, e.g. \'{"reward_r": 3}\'')
+    parser.add_argument("--grid", type=json.loads, default=None, help='params to sweep, e.g. \'{"channel": [40, 55, 70]}\'')
+    parser.add_argument("--trials", type=int, default=0, help="every rule ever tried, for the deflated Sharpe (default: the grid's size)")
     args = parser.parse_args()
 
     strategy = registry.make(args.strategy, args.params)
     assert isinstance(strategy, Strategy)
-    if strategy.wants_outlook or strategy.wants_options_history or strategy.wants_structure or strategy.wants_flow or strategy.wants_bias:
-        parser.error(f"{args.strategy} reads the market desk, the options history, the tape or the day's bias, which this backtest does not replay")
+    if strategy.wants_outlook or strategy.wants_structure or strategy.wants_flow or strategy.wants_bias:
+        parser.error(f"{args.strategy} reads the market desk, the tape or the day's bias, which this backtest does not replay")
     init_db(get_config().db_path)
     bars = stored_bars(args.underlying, strategy.interval)
     hold = args.max_hold_hours or strategy.max_hold_hours
+    if args.grid:
+        out = grid(lambda p: registry.make(args.strategy, args.params | p), args.grid, bars, args.underlying,
+                   args.cost_pct, args.funding_pct, args.stop_slippage_pct, args.trials)
+        print(json.dumps(out, indent=2))
+        return
     print(json.dumps(report(strategy, bars, args.underlying, args.cost_pct, args.funding_pct, hold, args.stop_slippage_pct), indent=2))
 
 

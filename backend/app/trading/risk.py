@@ -8,6 +8,8 @@ own broker's gate:
                   every family: an option structure and a perpetual on BTC are one bet, not two.
   heat            the worst cases of a broker's open automatic positions, plus the new one, stay
                   within `MAX_HEAT_PCT` of its equity.
+  one way         BTC and ETH move together: the worst cases of automatic positions pointing the
+                  same way, across underlyings, stay within `MAX_SAME_WAY_PCT` of equity.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ from app.core.db import kv_get, kv_set, session
 from app.core.models import DayRisk
 
 MAX_HEAT_PCT = 4.0
+MAX_SAME_WAY_PCT = 3.0
+NEUTRAL_DELTA = 0.05  # a structure's net delta per lot under this is neither long nor short
 KILL_KEY = "risk:kill"
 AUTO_SOURCES = ("auto",)
 
@@ -99,13 +103,26 @@ def worst_case(st: Any) -> float:
     return float(st.max_loss if st.max_loss is not None else st.margin or 0.0)
 
 
-def portfolio_refusal(held: list[Any], underlying: str, new_risk: float, equity: float) -> str:
-    """Why an automatic entry on `underlying` risking `new_risk` breaks the broker's portfolio rules
-    (one position per underlying, the heat cap), or "". `held` is the broker's open structures."""
+def direction(net_delta_per_lot: float) -> int:
+    """+1 long, -1 short, 0 neither, from a structure's net delta per lot."""
+    return 0 if abs(net_delta_per_lot) < NEUTRAL_DELTA else (1 if net_delta_per_lot > 0 else -1)
+
+
+def portfolio_refusal(
+    held: list[Any], underlying: str, new_risk: float, equity: float, way: int = 0, ways: dict[str, int] | None = None,
+) -> str:
+    """Why an automatic entry on `underlying` risking `new_risk` and pointing `way` breaks the broker's
+    portfolio rules (one position per underlying, the heat cap, one way), or "". `held` is the
+    broker's open structures, `ways` their directions by id."""
     auto = [st for st in held if st.source in AUTO_SOURCES]
     if same := next((st for st in auto if st.underlying == underlying), None):
         return f"already holds an automatic {underlying} position ({same.strategy}): one per underlying"
     heat = sum(worst_case(st) for st in auto) + max(0.0, new_risk)
     if equity <= 0 or 100 * heat / equity > MAX_HEAT_PCT:
         return f"open automatic risk would be {heat:,.2f}, over {MAX_HEAT_PCT:g}% of equity {equity:,.2f}"
+    if way:
+        one_way = sum(worst_case(st) for st in auto if (ways or {}).get(st.id) == way) + max(0.0, new_risk)
+        if 100 * one_way / equity > MAX_SAME_WAY_PCT:
+            return (f"automatic {'long' if way > 0 else 'short'} risk across underlyings would be {one_way:,.2f}, "
+                    f"over {MAX_SAME_WAY_PCT:g}% of equity {equity:,.2f}: BTC and ETH move as one")
     return ""

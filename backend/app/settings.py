@@ -46,6 +46,7 @@ class StrategyConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     enabled: bool = False
+    paper: bool = True  # may it trade on the paper account; off, it is measured in the lab only
     live: bool = False  # may it trade on Delta too (still behind `auto_delta` and a measured edge)
     underlyings: list[Underlying] = Field(default_factory=list)  # empty: every enabled underlying
     params: dict[str, Any] = Field(default_factory=dict)  # only values that differ from the defaults
@@ -223,10 +224,10 @@ class Settings(BaseModel):
         return cfg.enabled and (not cfg.underlyings or underlying in cfg.underlyings)
 
     def strategy_brokers(self, name: str) -> list[str]:
-        """The brokers a strategy's automatic entries go to: every auto-on broker, Delta only with
-        the strategy's own `live` switch on."""
-        live = self.config(name).live
-        return [b for b in self.active_brokers if self.auto_on(b) and (b != "delta" or live)]
+        """The brokers a strategy's automatic entries go to: every auto-on broker, paper only with the
+        strategy's `paper` switch on, Delta only with its `live` switch on."""
+        cfg = self.config(name)
+        return [b for b in self.active_brokers if self.auto_on(b) and (b != "delta" or cfg.live) and (b != "paper" or cfg.paper)]
 
     def public(self) -> dict[str, Any]:
         data = self.model_dump()

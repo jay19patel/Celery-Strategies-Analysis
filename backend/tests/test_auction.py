@@ -48,6 +48,8 @@ def test_sweep_absorption_needs_both_the_sweep_and_the_absorption_at_it() -> Non
     unswept = {"liquidity": {"sweeps": []}, "nearby": {}}
     assert SweepAbsorption().decide(ctx(c, flow=flow, structure=unswept)).side is None
     assert SweepAbsorption().decide(ctx(c, flow={"ready": True, "events": []}, structure=swept)).side is None
+    later = {"ready": True, "events": [event | {"time": c[-1].time + 300}]}  # on the bar forming after the decided one
+    assert SweepAbsorption().decide(ctx(c, flow=later, structure=swept)).side is None
 
 
 def test_a_breakout_is_followed_only_on_a_trend_day_with_the_tape_behind_it() -> None:

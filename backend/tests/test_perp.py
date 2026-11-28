@@ -39,6 +39,42 @@ async def test_a_long_fills_at_the_ask_and_keeps_its_strategys_levels(perp: Any)
     assert after.margin_used == pytest.approx((PRICE + 0.5) * units / 10)
 
 
+async def test_a_paper_perpetual_pays_funding_at_each_settlement_it_was_held_through(perp: Any) -> None:
+    from app.brokers.paper import FUNDING_KEY, FUNDING_SECONDS
+    from app.core.db import kv_set
+    from app.market.feed import PerpQuote
+
+    perp.feed.perps["BTCUSD"] = PerpQuote("BTCUSD", PRICE, PRICE, time.time(), {"bid": PRICE - 0.5, "ask": PRICE + 0.5, "funding_rate_pct": 0.01})
+    long = await perp.trading.open_directional("paper", "BTC", "buy", 10, 79_500, 81_000, "trend_4h_short", "auto", "req-fund-l", "")
+    opened = perp.trading.structure(long["id"])["opened_at"]
+    last = opened // FUNDING_SECONDS * FUNDING_SECONDS  # the settlement before it opened: not its to pay
+    kv_set(FUNDING_KEY, last)
+    cash = (await perp.paper.account()).cash
+    fee = perp.trading.structure(long["id"])["legs"][0]["entry_fee"]
+
+    await perp.paper.charge_funding(now=last + 2 * FUNDING_SECONDS + 10)  # two settlements held through
+    paid = 2 * 0.01 / 100 * PRICE * 10 * 0.001
+    assert (await perp.paper.account()).cash == pytest.approx(cash - paid)
+    assert perp.trading.structure(long["id"])["legs"][0]["entry_fee"] == pytest.approx(fee + paid)
+    await perp.paper.charge_funding(now=last + 2 * FUNDING_SECONDS + 70)  # nothing new is due: nothing twice
+    assert (await perp.paper.account()).cash == pytest.approx(cash - paid)
+
+    closed = await perp.trading.close(long["id"])
+    assert closed["fees"] == pytest.approx(fee + paid + closed["legs"][0]["exit_fee"])  # the P&L carries it
+
+
+async def test_a_fill_worse_than_the_signal_is_recorded_as_slippage_in_r(perp: Any) -> None:
+    # signal on a close of 79,900, filled at the ask 80,000.5: 100.5 worse on a 500.5 risk to the 79,500 stop
+    view = await perp.trading.open_directional("paper", "BTC", "buy", 5, 79_500, 81_000, "trend_4h_short", "auto", "req-slip-1", "",
+                                               signal_price=79_900.0)
+    st = perp.trading.structure(view["id"])
+    assert st["slippage_r"] == pytest.approx(-(PRICE + 0.5 - 79_900) / (PRICE + 0.5 - 79_500))
+    assert perp.trading.slippage_record("trend_4h_short") == pytest.approx(st["slippage_r"], abs=1e-4)
+    await perp.trading.close(view["id"])  # one position per symbol
+    manual = await perp.trading.open_directional("paper", "BTC", "sell", 1, 80_500, 79_000, "manual", "manual", "req-slip-2", "")
+    assert perp.trading.structure(manual["id"])["slippage_r"] is None  # a click has no decided price
+
+
 async def test_the_guard_closes_at_the_stop_and_at_the_target(perp: Any) -> None:
     guard = Guard(perp.trading, perp.settings, perp.hub)
     stop = await perp.trading.open_directional("paper", "BTC", "buy", 5, 79_500, 81_000, "trend_4h_short", "auto", "req-perp-sl", "")
@@ -177,6 +213,34 @@ async def test_the_runner_trades_the_best_signal_once_per_bar(perp: Any, monkeyp
     assert "better trade" in runner.latest[("slow", "BTCUSD")]["reason"]  # ...only shown live
     await runner._symbol("BTC", s)  # the same closed bar is never decided twice
     assert slow.calls == best.calls == 1
+
+
+async def test_a_measured_expectancy_beats_a_farther_target(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.trading import edge
+
+    records = {"slow": edge.measure([1.0, -0.5, 0.8, 0.6] * 10), "best": edge.measure([1.0] * 5)}  # proven vs unmeasured
+    monkeypatch.setattr(perp.trading, "record", lambda name: records[name])
+    slow, best = Always("slow", 1.5), Always("best", 3.0)
+    s = use(monkeypatch, perp, slow, best)
+    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    await runner._symbol("BTC", s)
+    [held] = perp.trading.structures("open")
+    assert held["strategy"] == "slow"
+
+
+async def test_a_lab_only_strategy_trades_nowhere_and_leaves_the_slot_to_one_that_trades(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.trading.lab import Lab
+
+    lab_only, trades = Always("lab_only", 3.0), Always("trades", 1.5)
+    s = use(monkeypatch, perp, lab_only, trades)
+    s = s.model_copy(update={"strategies": s.strategies | {"lab_only": StrategyConfig(enabled=True, paper=False)}})
+    assert s.strategy_brokers("lab_only") == [] and s.strategy_brokers("trades") == ["paper"]
+    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    await runner._symbol("BTC", s)
+    [held] = perp.trading.structures("open")
+    assert held["strategy"] == "trades"
+    assert "lab only" in runner.latest[("lab_only", "BTCUSD")]["reason"]
+    assert {t["strategy"] for t in Lab.stats()["trades"]} == {"lab_only", "trades"}  # both still measured
 
 
 async def test_a_strategy_switched_off_for_a_symbol_is_not_evaluated_there(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:

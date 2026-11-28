@@ -33,8 +33,8 @@ from app.options.strategies import Plan
 from app.settings import Settings
 from app.strategies.base import Decision, Strategy
 from app.trading import edge
+from app.trading.risk import direction
 
-NEUTRAL_DELTA = 0.05  # an option structure's net delta per lot under this is neither long nor short
 OPTION_MATCH_SECONDS = 120  # the account's structure opened in the same cycle as the lab's trade
 TRADES_SHOWN = 1000  # newest first; the page pages through them
 
@@ -63,8 +63,14 @@ class Lab:
     # -- entries ---------------------------------------------------------------------------------
 
     def perp(self, strategy: Strategy, symbol: str, underlying: str, bar_time: int, d: Decision, cost_pct: float) -> None:
-        """A perpetual signal, traded unless this strategy already holds one here."""
+        """A perpetual signal, traded unless this strategy already holds one here. It enters where the
+        account would — the ask for a long, the bid for a short, now — not at the close it decided on;
+        a market already past the stop or the target is no longer the trade it planned."""
         if not d.side or not d.entry or d.stop is None or d.target is None or self._busy(strategy.name, underlying):
+            return
+        quote = self.trading.book(symbol)
+        entry = ((quote[1] if d.side == "buy" else quote[0]) or quote[2]) if quote else d.entry
+        if not (d.stop < entry < d.target if d.side == "buy" else d.target < entry < d.stop):
             return
         tid = trade_id(strategy.name, symbol, bar_time)
         with session() as db:
@@ -73,8 +79,8 @@ class Lab:
             now = time.time()
             db.add(LabTrade(
                 id=tid, strategy=strategy.name, family="perp", underlying=underlying, symbol=symbol,
-                direction=1 if d.side == "buy" else -1, opened_at=now, entry=d.entry, stop=d.stop, initial_stop=d.stop,
-                target=d.target, peak=d.entry, cost_pct=cost_pct, trails=strategy.trails,
+                direction=1 if d.side == "buy" else -1, opened_at=now, entry=entry, stop=d.stop, initial_stop=d.stop,
+                target=d.target, peak=entry, cost_pct=cost_pct, trails=strategy.trails,
                 until=now + strategy.max_hold_hours * 3600, risk_cash=self._risk_cash(),
             ))
             db.commit()
@@ -99,7 +105,7 @@ class Lab:
             db.add(LabTrade(
                 id=f"{plan.strategy}:{plan.underlying}:{int(now)}", strategy=plan.strategy, family="options",
                 underlying=plan.underlying, opened_at=now, note=note[:300], risk_cash=self._risk_cash(),
-                direction=0 if abs(net_delta) < NEUTRAL_DELTA else (1 if net_delta > 0 else -1),
+                direction=direction(net_delta),
                 expiry=plan.expiry, worst_case=unit_risk(assessment), fees=a["round_trip_fees"],
                 settle=a["net_premium"] > 0 and a["max_loss"] is not None,
                 legs=[{"symbol": leg.symbol, "kind": leg.kind, "strike": leg.strike, "side": leg.side, "size": leg.ratio,

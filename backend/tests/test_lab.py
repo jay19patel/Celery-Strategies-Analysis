@@ -59,6 +59,17 @@ async def test_a_long_reaching_its_target_earns_its_reward_less_the_costs_in_r_a
     assert Lab.stats()["strategies"][0]["pnl"] == pytest.approx(t.r * 20.0)  # 1R = 2% of 1,000
 
 
+def test_a_signal_enters_at_the_touch_now_and_not_at_a_market_already_past_its_levels(lab: tuple[Lab, Market]) -> None:
+    lb, m = lab
+    m.books["BTCUSD"] = (100.3, 100.5, 100.4)
+    lb.perp(strategy("long"), "BTCUSD", "BTC", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.1)
+    lb.perp(strategy("short"), "BTCUSD", "BTC", 1, Decision("sell", "x", entry=100.0, stop=101.0, target=98.0), cost_pct=0.1)
+    assert rows()["long"].entry == 100.5 and rows()["short"].entry == 100.3
+    m.books["BTCUSD"] = (102.1, 102.2, 102.15)
+    lb.perp(strategy("late"), "BTCUSD", "BTC", 2, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.1)
+    assert "late" not in rows()
+
+
 async def test_a_short_stopped_loses_a_bit_more_than_1r_and_a_strategy_holds_one_trade_at_a_time(lab: tuple[Lab, Market]) -> None:
     lb, m = lab
     lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 1, Decision("sell", "x", entry=100.0, stop=101.0, target=97.0), cost_pct=0.1)
@@ -154,6 +165,7 @@ async def test_each_strategy_carries_its_cumulative_r_in_the_order_its_trades_cl
     lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.0)
     m.books["BTCUSD"] = (None, None, 102.0)
     await lb.check()
+    m.books["BTCUSD"] = (None, None, 100.0)  # back at the entry: a signal at its target would be refused
     lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 2, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.0)
     m.books["BTCUSD"] = (None, None, 99.0)
     await lb.check()

@@ -166,6 +166,7 @@ class Engine:
         sch.every("strategies.run", "Directional strategies on closed bars", 20, self.runner.run)
         sch.every("guard.structures", "Exits: take profit, stop loss, expiry", 5, self.guard.check_structures)
         sch.every("guard.daily", "Daily loss limit", 30, self.guard.check_daily_loss, run_now=True)
+        sch.every("paper.funding", "Funding on paper perpetuals (each 8h settlement)", 60, self.paper.charge_funding)
         sch.every("lab.exits", "Strategy lab: every signal's own trade, closed at its exits", 10, self.lab.check)
         sch.every("auto.cycle", "Option strategies decision", INTERVAL_MINUTES * 60, self.auto.cycle)
         sch.every("reconcile", "Delta positions against the desk", RECONCILE_SECONDS, self.reconciler.run, run_now=True)

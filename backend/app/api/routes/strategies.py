@@ -7,15 +7,11 @@ from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from sqlmodel import select
 
 from app.api.deps import EngineDep
-from app.core.db import session
-from app.core.models import Structure
 from app.errors import BrokerError, NotFound
 from app.market.options import PERPETUALS
 from app.strategies import registry
-from app.trading import edge
 from app.trading.autotrader import MIN_SCORE
 
 router = APIRouter(tags=["strategies"])
@@ -35,34 +31,23 @@ class StrategyChange(BaseModel):
     """Any of a strategy's switches; params are merged into what it has."""
 
     enabled: bool | None = None
+    paper: bool | None = None
     live: bool | None = None
     underlyings: list[str] | None = None
     params: dict[str, Any] | None = None
 
 
-def _records() -> dict[str, dict[str, Any]]:
-    """Each strategy's automatic closed trades read in R (`trading.edge`)."""
-    with session() as s:
-        rows = s.exec(select(Structure.strategy, Structure.pnl, Structure.max_loss, Structure.margin).where(
-            Structure.source != "manual", Structure.status == "closed")).all()
-    by: dict[str, list[float]] = {}
-    for name, pnl, loss, margin in rows:
-        if (r := edge.r_multiple(pnl, loss or margin)) is not None:
-            by.setdefault(name, []).append(r)
-    return {name: edge.measure(rs) for name, rs in by.items()}
-
-
 @router.get("/strategies")
 def strategies(engine: EngineDep) -> dict[str, Any]:
     s = engine.settings()
-    records = _records()
     out = []
     for row in registry.describe(s):
         name = row["name"]
         out.append(row | {
             "underlyings_on": [u for u in s.underlyings if s.strategy_on(name, u)],
             "brokers": s.strategy_brokers(name),
-            "record": records.get(name) or edge.measure([]),
+            "record": engine.trading.record(name),  # what sizes it: its current version's automatic trades
+            "slippage_r": engine.trading.slippage_record(name),
             "latest": engine.runner.latest_for(name) if row["family"] == "perp" else [
                 d for u, d in engine.auto.latest.items() if u in s.underlyings
             ],

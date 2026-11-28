@@ -11,8 +11,17 @@ Size follows the measurement, never ahead of it:
   - proven positive (the whole 95% range above zero): a quarter of the Kelly fraction, computed on
     the low end of the range, never less than the configured risk nor more than `MAX_SCALE` times it;
   - proven negative (the whole range below zero): nothing — the auto-trader stops taking it;
-  - measured but losing on average, not proven either way: half the risk;
+  - measured but losing on average, not proven either way: half the risk — and nothing once it has
+    `GIVE_UP_TRADES` trades: a strategy still under water that far in is not owed a longer audition;
   - on real money, anything not yet proven positive: nothing. Paper is where an edge is shown.
+
+A record with fewer than `MIN_LOSSES` losing trades is never proven positive, however it averages:
+a seller of far strikes wins 30 of 30 for pennies, its bootstrap range sits above zero, and the
+Kelly fraction on that near-zero spread is enormous — while the loss that defines it is unsampled.
+
+A market in its most violent stretch of the year — the underlying's 30-day realised volatility in the
+top `VOL_HIGH_SHARE` of its daily readings over the stored year — halves the risk (`vol_scale`): a
+stop is a price, and in that market prices jump past it.
 
 A drawdown from the broker's equity peak halves the risk at `DRAWDOWN_HALVE` and quarters it at
 `DRAWDOWN_DEEP`, until the losses are made back. It never stops entries outright: a broker that
@@ -22,16 +31,22 @@ Pure: trades in, numbers out.
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
 from collections.abc import Sequence
 from typing import Any
 
 MIN_TRADES = 30
+MIN_LOSSES = 5  # a record without this many losses has not measured its downside
+GIVE_UP_TRADES = 50
 KELLY_SHARE = 0.25
 MAX_SCALE = 2.0
 DRAWDOWN_HALVE, DRAWDOWN_DEEP = 0.10, 0.20
 RESAMPLES = 2000
+VOL_DAYS = 30
+VOL_HIGH_SHARE = 0.2
+VOL_MIN_READINGS = 90  # a percentile of fewer days than this is not a year's measure
 
 
 def r_multiple(pnl: float | None, risk: float | None) -> float | None:
@@ -64,7 +79,7 @@ def measure(rs: Sequence[float]) -> dict[str, Any]:
     if n < MIN_TRADES:
         verdict = "unproven"
     elif lo > 0:
-        verdict = "positive"
+        verdict = "positive" if sum(r < 0 for r in rs) >= MIN_LOSSES else "unproven"
     elif hi < 0:
         verdict = "negative"
     else:
@@ -91,6 +106,8 @@ def scale(m: dict[str, Any], risk_pct: float, real_money: bool) -> tuple[float, 
         k = KELLY_SHARE * (m["kelly"] or 0.0) * 100 / risk_pct
         x = min(MAX_SCALE, max(1.0, k))
         return x, f"measured edge {m['ci_low_r']:+.2f}R..{m['ci_high_r']:+.2f}R over {n} trades: {x:.2f}x risk"
+    if verdict == "unclear" and (m["expectancy_r"] or 0.0) < 0 and n >= GIVE_UP_TRADES:
+        return 0.0, f"still losing after {n} trades ({m['expectancy_r']:+.2f}R a trade): switched off until its record says otherwise"
     if verdict == "unclear" and (m["expectancy_r"] or 0.0) < 0:
         return 0.5, f"losing on average over {n} trades ({m['expectancy_r']:+.2f}R), not proven either way: half risk"
     return 1.0, ""
@@ -106,6 +123,24 @@ def drawdown(equity: float, pnls: Sequence[float]) -> float:
         peak = max(peak, run)
     peak = max(peak, equity)
     return (peak - equity) / peak if peak > 0 else 0.0
+
+
+def vol_scale(daily_closes: Sequence[float]) -> tuple[float, str]:
+    """Half the risk when today's `VOL_DAYS`-day realised volatility ranks in the top `VOL_HIGH_SHARE`
+    of every such reading in `daily_closes` (oldest first); too short a history changes nothing."""
+    rets = [math.log(b / a) for a, b in itertools.pairwise(daily_closes) if a > 0 and b > 0]
+    vols = []
+    for i in range(VOL_DAYS, len(rets) + 1):
+        w = rets[i - VOL_DAYS:i]
+        mean = sum(w) / VOL_DAYS
+        vols.append(math.sqrt(sum((r - mean) ** 2 for r in w) / (VOL_DAYS - 1) * 365))
+    if len(vols) < VOL_MIN_READINGS:
+        return 1.0, ""
+    now = vols[-1]
+    rank = sum(v < now for v in vols) / len(vols)
+    if rank >= 1 - VOL_HIGH_SHARE:
+        return 0.5, f"30-day realised volatility {100 * now:.0f}% is in the top {100 * VOL_HIGH_SHARE:.0f}% of the year: half risk"
+    return 1.0, ""
 
 
 def drawdown_scale(dd: float) -> tuple[float, str]:

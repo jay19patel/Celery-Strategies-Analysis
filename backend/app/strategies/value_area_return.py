@@ -17,7 +17,6 @@ class ValueAreaReturn(Strategy):
     target_rule = "the other edge of yesterday's value area"
     interval = "15m"
     lookback = 60
-    default_on = True
     wants_bias = True
     Params = AuctionParams
 
