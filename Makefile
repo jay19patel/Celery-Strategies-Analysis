@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-frontend docker docker-logs docker-down demo-lab demo-lab-clear install test lint fmt typecheck check clean
+.PHONY: help dev dev-backend dev-frontend docker docker-logs docker-down demo demo-clear install test lint fmt typecheck check clean
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -21,13 +21,13 @@ docker-logs:  ## Follow the backend container's logs
 docker-down:  ## Stop the backend container (the data volume stays)
 	docker compose down
 
-demo-lab:  ## Add sample trades to the Strategy Lab (the running Docker backend if there is one, else the local database)
-	@if docker compose ps --status running --services 2>/dev/null | grep -qx backend; then docker compose exec backend python -m app.demo_lab; \
-	else cd backend && ../.venv/bin/python -m app.demo_lab; fi
+demo:  ## Add sample trades to Performance and the Strategy Lab (the running Docker backend if there is one, else the local database)
+	@if docker compose ps --status running --services 2>/dev/null | grep -qx backend; then docker compose exec backend python -m app.demo; \
+	else cd backend && ../.venv/bin/python -m app.demo; fi
 
-demo-lab-clear:  ## Remove the sample trades again
-	@if docker compose ps --status running --services 2>/dev/null | grep -qx backend; then docker compose exec backend python -m app.demo_lab --clear; \
-	else cd backend && ../.venv/bin/python -m app.demo_lab --clear; fi
+demo-clear:  ## Remove the sample trades again
+	@if docker compose ps --status running --services 2>/dev/null | grep -qx backend; then docker compose exec backend python -m app.demo --clear; \
+	else cd backend && ../.venv/bin/python -m app.demo --clear; fi
 
 install:  ## Install backend and frontend dependencies
 	uv venv -p 3.13 .venv

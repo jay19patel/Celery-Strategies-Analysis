@@ -8,7 +8,6 @@ import { useState } from "react";
 import { Leaderboard } from "@/components/lab/leaderboard";
 import { OverlapMatrix } from "@/components/lab/overlap-matrix";
 import { Scorecards } from "@/components/lab/scorecards";
-import { TradesList } from "@/components/lab/trades-list";
 import { PageHeader } from "@/components/shared/page";
 import { Empty, LoadError, Loading, Notice } from "@/components/shared/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -117,9 +116,6 @@ export default function LabPage() {
             )}
           </Section>
 
-          <Section title="Every lab trade" description="Newest first. Filter by strategy, coin, result, or whether the account took it." flush>
-            <TradesList trades={data.trades} label={label} />
-          </Section>
         </>
       )}
     </div>

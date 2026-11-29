@@ -5,7 +5,7 @@
 
 import type { ReactNode } from "react";
 
-import { duration, holdSeconds } from "@/components/performance/derive";
+import { duration, holdSeconds } from "@/components/analysis/derive";
 import { Pnl } from "@/components/shared/money";
 import { LoadError, Loading } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";

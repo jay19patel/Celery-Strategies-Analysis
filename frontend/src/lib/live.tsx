@@ -38,7 +38,7 @@ const REFRESH: Record<string, string[]> = {
   ReconcileMismatch: ["/portfolio", "/system", "/notifications"],
   ReconcileMatched: ["/portfolio", "/system"],
   EngineStarted: ["/system", "/portfolio", "/trading"],
-  AutoDecision: ["/auto", "/portfolio/journal", "/strategies", "/lab"],
+  AutoDecision: ["/auto", "/strategies", "/lab"],
   AiBrief: ["/ai"],
   SettingsChanged: ["/settings", "/auto", "/portfolio", "/ai", "/market", "/strategies", "/desk", "/system"],
   Signal: ["/strategies", "/trading", "/portfolio", "/lab"],

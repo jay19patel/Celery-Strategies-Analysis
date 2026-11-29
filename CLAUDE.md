@@ -191,7 +191,7 @@ invalidates in `lib/live.tsx`.
 
 ```bash
 make dev                   # backend :8000 + dashboard :3000, hot reload (dev-backend / dev-frontend alone)
-make demo-lab              # sample trades on the Strategy Lab page (demo-lab-clear removes them)
+make demo                  # sample trades on Performance and the Strategy Lab (demo-clear removes them)
 make docker                # backend only, in Docker (docker-compose.yml); data in the tradebuddy-data volume
 make install               # .venv with the backend, npm install for the dashboard
 make check                 # ruff, eslint, tsc, pytest

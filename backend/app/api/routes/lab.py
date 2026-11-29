@@ -19,5 +19,4 @@ def lab(engine: EngineDep, days: float = Query(30, ge=1, le=90)) -> dict[str, An
 
 @router.get("/lab/{strategy}")
 def lab_strategy(strategy: str, engine: EngineDep, days: float = Query(30, ge=1, le=90)) -> dict[str, Any]:
-    s = engine.settings()
-    return Lab.detail(strategy, s.paper_starting_balance, s.day_timezone, days)
+    return Lab.detail(strategy, engine.settings().paper_starting_balance, days)

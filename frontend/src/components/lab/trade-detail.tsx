@@ -6,12 +6,12 @@
 import type { ReactNode } from "react";
 
 import { DIRECTION, R } from "@/components/lab/shared";
-import { duration } from "@/components/performance/derive";
+import { duration } from "@/components/analysis/derive";
 import { Pnl } from "@/components/shared/money";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { dateTime, num, price, signed, signedPct, usd } from "@/lib/format";
-import type { LabTradeFull } from "@/lib/types";
+import type { LabTrade } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function Fact({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
@@ -32,7 +32,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function facts(t: LabTradeFull): [string, ReactNode, string?][] {
+function facts(t: LabTrade): [string, ReactNode, string?][] {
   const open = t.status === "open";
   const held = (t.closed_at ?? Date.now() / 1000) - t.opened_at;
   const common: [string, ReactNode, string?][] = [
@@ -59,7 +59,7 @@ function facts(t: LabTradeFull): [string, ReactNode, string?][] {
   return [...common, ...kind, ["Account after", t.equity_after === undefined ? "—" : usd(t.equity_after, 2)]];
 }
 
-export function LabTradeDetail({ trade, label, onClose }: { trade: LabTradeFull | null; label: (name: string) => string; onClose: () => void }) {
+export function LabTradeDetail({ trade, label, onClose }: { trade: LabTrade | null; label: (name: string) => string; onClose: () => void }) {
   const t = trade;
   return (
     <Dialog open={!!t} onOpenChange={(o) => !o && onClose()}>

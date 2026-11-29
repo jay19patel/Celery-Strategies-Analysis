@@ -2,12 +2,11 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-import { heat, monthGrid, shiftMonth, WEEKDAYS, type Group, type Summary } from "@/components/analysis/derive";
+import { heat, monthGrid, shiftMonth, WEEKDAYS, type Group, type Summary, type Trade } from "@/components/analysis/derive";
 import { Pnl } from "@/components/shared/money";
 import { Stat } from "@/components/shared/stat";
 import { Button } from "@/components/ui/button";
 import { arrowSigned, dateTime, num, pct, pnlClass } from "@/lib/format";
-import type { Structure } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** A row of choices that can each be on; none on means all. */
@@ -69,7 +68,7 @@ export function Kpis({ s }: { s: Summary }) {
 }
 
 /** One month, a cell per day coloured by what it made or lost, with the amount and the trade count.
- *  A tap opens that day at the top of the page; the open day is outlined. */
+ *  A tap keeps only that day in view (a second tap lets it go); the picked day is outlined. */
 export function MonthCalendar({
   month, days, selected, today, onMonth, onDay,
 }: {
@@ -200,7 +199,7 @@ export function Breakdown({ rows, labelOf, onPick, picked = [] }: { rows: Group[
 }
 
 /** The trades that cost the most, with when and why; a tap opens the trade. */
-export function BiggestLosses({ rows, labelOf, onOpen }: { rows: Structure[]; labelOf: (s: Structure) => string; onOpen: (s: Structure) => void }) {
+export function BiggestLosses({ rows, onOpen }: { rows: Trade[]; onOpen: (t: Trade) => void }) {
   const worst = rows.filter((s) => (s.pnl ?? 0) < 0).sort((a, b) => (a.pnl ?? 0) - (b.pnl ?? 0)).slice(0, 8);
   if (!worst.length) return <p className="py-6 text-center text-[13px] text-muted-foreground">No losing trade in this view.</p>;
   return (
@@ -214,9 +213,9 @@ export function BiggestLosses({ rows, labelOf, onOpen }: { rows: Structure[]; la
         >
           <span className="num shrink-0 text-[12px] text-muted-foreground sm:w-36">{dateTime(s.closed_at)}</span>
           <span className="shrink-0 text-[13px] font-medium sm:w-56">
-            {labelOf(s)} <span className="text-[12px] font-normal text-muted-foreground">{s.underlying} · {s.kind}</span>
+            {s.label} <span className="text-[12px] font-normal text-muted-foreground">{s.underlying} · {s.side}</span>
           </span>
-          <span className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">{s.close_reason}</span>
+          <span className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">{s.ended}</span>
           <Pnl value={s.pnl} className="shrink-0 text-[13.5px]" />
         </button>
       ))}

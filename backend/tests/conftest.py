@@ -112,3 +112,10 @@ def env() -> SimpleNamespace:
         holder["s"] = holder["s"].model_copy(update=changes)
 
     return SimpleNamespace(feed=feed, hub=hub, desk=desk, paper=paper, brokers=brokers, trading=trading, configure=configure, settings=lambda: holder["s"])
+
+
+def lab_trades() -> list[dict[str, Any]]:
+    """Every lab trade, oldest first, as a strategy's page gets it (with whether the account took it)."""
+    from app.trading.lab import Lab, _view
+
+    return [_view(row, taken) for row, taken in Lab._load(0)]

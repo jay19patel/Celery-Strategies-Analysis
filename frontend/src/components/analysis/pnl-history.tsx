@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo } from "react";
-import { useRouter } from "next/navigation";
 import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { arrowSigned, usd } from "@/lib/format";
@@ -27,10 +26,9 @@ function days(first: string, last: string): string[] {
 const short = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Realised P&L from the first trading day to the last: a bar per day and the running total, every
- *  calendar day in between included so quiet stretches read as flat, not skipped. A bar opens its day. */
-export function PnlHistory({ daily, onDay }: { daily: Record<string, number>; onDay?: (day: string) => void }) {
-  const router = useRouter();
-  const open = (day: string) => (onDay ? onDay(day) : router.push(`/performance?date=${day}`));
+ *  calendar day in between included so quiet stretches read as flat, not skipped. A bar picks its day. */
+export function PnlHistory({ daily, onDay }: { daily: Record<string, number>; onDay: (day: string) => void }) {
+  const open = onDay;
   const data = useMemo<Point[]>(() => {
     const keys = Object.keys(daily).sort();
     if (!keys.length) return [];

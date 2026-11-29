@@ -17,6 +17,7 @@ from app.settings import Settings
 from app.strategies.base import Decision
 from app.trading.lab import Lab
 from app.trading.service import TradingService
+from tests.conftest import lab_trades
 
 
 class Market:
@@ -83,7 +84,7 @@ async def test_a_short_stopped_loses_a_bit_more_than_1r_and_a_strategy_holds_one
     lb, m = lab
     lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 1, Decision("sell", "x", entry=100.0, stop=101.0, target=97.0), cost_pct=0.1, contract_value=1.0, fee_rate=0.0)
     lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 2, Decision("sell", "x", entry=100.0, stop=101.0, target=97.0), cost_pct=0.1, contract_value=1.0, fee_rate=0.0)
-    assert len(Lab.stats(1000.0)["trades"]) == 1  # the second signal while the first is open is not a second trade
+    assert len(lab_trades()) == 1  # the second signal while the first is open is not a second trade
     m.books["BTCUSD"] = (None, None, 101.0)
     await lb.check()
     t = rows()["a"]
@@ -219,17 +220,17 @@ async def test_option_lots_follow_the_strategys_own_account_and_the_margin_it_ha
 
 
 def test_the_demo_trades_fill_the_lab_and_clearing_them_leaves_every_other_trade_alone(lab: tuple[Lab, Market]) -> None:
-    from app import demo_lab
+    from app import demo
 
     lb, _ = lab
     perp(lb, "real", 1)
-    added = demo_lab.seed()
-    assert added > 100 and {r["strategy"] for r in Lab.stats(1000.0)["strategies"]} >= {"real", "demo_trend_breakout"}
-    assert demo_lab.clear() == added
+    lab, paper = demo.seed()
+    assert lab > 100 and {r["strategy"] for r in Lab.stats(1000.0)["strategies"]} >= {"real", "demo_trend_breakout"}
+    assert demo.clear() == lab + paper
     assert [r["strategy"] for r in Lab.stats(1000.0)["strategies"]] == ["real"]
 
 
-async def test_a_strategys_detail_has_every_signal_with_its_why_its_account_and_the_results_cut_three_ways(lab: tuple[Lab, Market]) -> None:
+async def test_a_strategys_detail_has_every_signal_with_its_why_and_its_account_after_each(lab: tuple[Lab, Market]) -> None:
     lb, m = lab
     other = strategy("b", trails=False)
     lb.perp(other, "ETHUSD", "ETH", 1, Decision("buy", "other idea", entry=100.0, stop=99.0, target=102.0), 0.0, 1.0, 0.0)
@@ -240,16 +241,11 @@ async def test_a_strategys_detail_has_every_signal_with_its_why_its_account_and_
     lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 2, Decision("buy", "again", entry=100.0, stop=99.0, target=105.0), 0.0, 1.0, 0.0)  # entered at the touch, 102
     m.books["BTCUSD"] = (None, None, 98.0)
     await lb.check()  # and stopped out
-    d = Lab.detail("a", 1000.0, "UTC", 30)
+    d = Lab.detail("a", 1000.0, 30)
     assert d["strategy"] == "a" and d["record"]["trades"] == 2 and {t["strategy"] for t in d["trades"]} == {"a"}  # b's signal is not here
     newest, oldest = d["trades"]
     assert oldest["reason"] == "closed over VAH on stacked buying" and oldest["exit_reason"] == "target" and oldest["qty"] == 20
     assert oldest["equity_after"] == pytest.approx(1040.0) and newest["equity_after"] == pytest.approx(d["record"]["equity"])
     assert newest["taken"] is False and "legs" in newest and "margin" in newest  # the full view
-    assert [(c["coin"], c["trades"]) for c in d["coins"]] == [("BTC", 2)]
-    assert sorted(e["exit"] for e in d["exits"]) == ["stop loss", "target"]
-    [day] = d["daily"]
-    assert day["trades"] == 2 and day["wins"] == 1 and day["pnl"] == pytest.approx(d["record"]["pnl"])
-    assert Lab.detail("nobody", 1000.0, "UTC", 30)["record"] is None  # a strategy with no trades is an empty page, not an error
-    assert "reason" not in Lab.stats(1000.0)["trades"][0]  # the list stays light
+    assert Lab.detail("nobody", 1000.0, 30)["record"] is None  # a strategy with no trades is an empty page, not an error
 

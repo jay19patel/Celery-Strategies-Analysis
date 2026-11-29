@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from sqlmodel import select
 
 from app.options.assess import FeeRate, leg_fee
 from app.trading import edge
@@ -141,3 +142,21 @@ def test_a_red_day_halves_the_next_sessions_automatic_risk_and_three_keep_it_out
     assert env.trading.risk_scale("paper", "supertrend", 10_000.0)[0] == 0
     _closed(3, "supertrend", -5.0, source="manual", broker="delta", closed_at=noon)  # another broker's day is its own
     assert env.trading.risk_scale("delta", "supertrend", 10_000.0)[0] != 0
+
+
+def test_the_paper_demo_shows_on_performance_and_leaves_the_accounts_sizing_and_its_real_trades_alone(env: Any) -> None:
+    from app import demo
+    from app.core.db import session
+    from app.core.models import Leg, Structure
+
+    _closed(0, "supertrend", 5.0)  # a real trade
+    _, paper = demo.seed()
+    stats = env.trading.stats("paper")
+    assert stats["overall"]["trades"] == paper + 1 and stats["overall"]["max_drawdown"] >= 0
+    assert env.trading.risk_scale("paper", "supertrend", 1_000.0 + stats["overall"]["pnl"]) == (1.0, "")  # no drawdown, no losing days
+    assert env.trading.drawdown_breach("paper", 1_000.0 + stats["overall"]["pnl"]) == ""
+    view = env.trading.structures_by_id(["demo-0"])
+    assert view and view[0]["legs"] and view[0]["pnl"] == pytest.approx(view[0]["entry_cash"] + view[0]["exit_cash"] - view[0]["fees"])
+    demo.clear()
+    with session() as s:
+        assert [st.id for st in s.exec(select(Structure)).all()] == ["supertrend-0"] and not s.exec(select(Leg)).all()

@@ -269,29 +269,6 @@ def test_reset_data_needs_the_pin_keeps_settings_and_spares_open_positions(clien
     assert client.get("/api/portfolio/stats").json()["overall"]["trades"] == 0
 
 
-def test_a_day_reads_per_broker(client: TestClient) -> None:
-    from datetime import datetime
-
-    from app.core.db import session
-    from app.core.models import DayRisk, Decision, SignalLog, Structure
-
-    today = datetime.now().strftime("%Y-%m-%d")  # noqa: DTZ005
-    now = time.time()
-    with session() as s:
-        s.add(DayRisk(broker="paper", day=today, start_equity=1000.0))
-        s.add(DayRisk(broker="delta", day=today, start_equity=50.0))
-        s.add(SignalLog(ts=now, strategy="x", symbol="BTCUSD", interval="15m", bar_time=0, action="open"))
-        s.add(SignalLog(ts=now, strategy="x", symbol="BTCUSD", interval="15m", bar_time=1, action="skip"))
-        s.add(Decision(ts=now, underlying="BTC", action="error"))  # an error is not a signal
-        for i, (broker, status, pnl) in enumerate([("paper", "closed", 5.0), ("paper", "closed", -2.0), ("paper", "failed", None), ("paper", "error", None), ("delta", "closed", 1.0)]):
-            s.add(Structure(id=f"f{i}", broker=broker, underlying="BTC", strategy="iron_condor", source="auto", status=status, expiry=0.0,
-                            qty=1, pnl=pnl, take_profit_pct=50.0, stop_loss_pct=100.0, opened_at=now, closed_at=now if pnl is not None else None))
-        s.commit()
-    login(client)
-    day = client.get(f"/api/portfolio/journal/day?date={today}&broker=delta").json()
-    assert [st["broker"] for st in day["structures"]] == ["delta"] and day["pnl"] == 1.0
-
-
 def test_a_log_line_is_one_json_object_with_its_ids() -> None:
     import json
     import logging
@@ -305,9 +282,9 @@ def test_a_log_line_is_one_json_object_with_its_ids() -> None:
 
 
 def test_the_lab_strategy_route_returns_the_detail(client: TestClient) -> None:
-    from app import demo_lab
+    from app import demo
 
     login(client)
-    demo_lab.seed()
+    demo.seed()
     body = client.get("/api/lab/demo_trend_breakout?days=30").json()
-    assert body["record"]["trades"] > 30 and body["trades"][0]["reason"] and body["daily"] and body["coins"] and body["exits"]
+    assert body["record"]["trades"] > 30 and body["trades"][0]["reason"]

@@ -616,15 +616,6 @@ export interface SettingsResponse {
   live_confirm_phrase: string;
 }
 
-export interface JournalDay {
-  date: string;
-  timezone: string;
-  pnl: number;
-  structures: Structure[];
-  decisions: Decision[];
-  events: EventRow[];
-}
-
 export interface Bar {
   time: number;
   open: number;
@@ -1119,37 +1110,35 @@ export interface LabPair {
   b_r: number;
 }
 
-export interface LabTradeRow {
+/** One lab trade, with everything its own detail shows (`GET /lab/{strategy}`). */
+export interface LabTrade {
   id: string;
   strategy: string;
   family: "perp" | "options";
   underlying: string;
+  symbol: string;
   direction: number;
   status: "open" | "closed";
   opened_at: number;
   closed_at: number | null;
+  /** why the strategy gave the signal */
+  reason: string;
+  /** what the real account did with the same signal, when it did not take it */
   note: string;
   exit_reason: string;
-  r: number | null;
-  qty: number;
-  pnl: number | null;
   taken: boolean;
-}
-
-/** One lab trade with everything its own detail shows (`GET /lab/{strategy}`). */
-export interface LabTradeFull extends LabTradeRow {
-  symbol: string;
+  qty: number;
   entry: number | null;
   exit_price: number | null;
   stop: number | null;
   initial_stop: number | null;
   target: number | null;
+  r: number | null;
+  pnl: number | null;
   pnl_pct: number | null;
   /** what 1R was in money on the size the account took */
   risk_cash: number;
   margin: number;
-  /** why the strategy gave the signal */
-  reason: string;
   expiry: number | null;
   legs: { symbol: string; kind: string; strike: number; side: "buy" | "sell"; size: number; price: number; contract_value: number }[] | null;
   worst_case: number | null;
@@ -1159,22 +1148,12 @@ export interface LabTradeFull extends LabTradeRow {
   equity_after?: number;
 }
 
-export interface LabCut {
-  trades: number;
-  wins: number;
-  pnl: number;
-  r: number;
-}
-
 export interface LabDetail {
   strategy: string;
   days: number;
   start: number;
   record: LabStrategy | null;
-  daily: (LabCut & { day: string })[];
-  coins: (LabCut & { coin: string })[];
-  exits: (LabCut & { exit: string })[];
-  trades: LabTradeFull[];
+  trades: LabTrade[];
 }
 
 export interface LabResponse {
@@ -1182,5 +1161,4 @@ export interface LabResponse {
   strategies: LabStrategy[];
   pairs: LabPair[];
   totals: { trades: number; open: number; taken: number; overlaps: number; opposite: number };
-  trades: LabTradeRow[];
 }

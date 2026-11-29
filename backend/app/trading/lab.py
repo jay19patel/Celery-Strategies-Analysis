@@ -37,10 +37,10 @@ from app.options.strategies import Plan
 from app.settings import Settings
 from app.strategies.base import Decision, Strategy
 from app.trading import edge
-from app.trading.risk import direction, trading_day
+from app.trading.risk import direction
 
 OPTION_MATCH_SECONDS = 120  # the account's structure opened in the same cycle as the lab's trade
-TRADES_SHOWN = 1000  # newest first; the page pages through them
+TRADES_SHOWN = 1000  # a strategy's newest trades its page gets
 TOO_SMALL = "its account cannot afford one contract at this risk: measured in R only"
 
 
@@ -240,41 +240,20 @@ class Lab:
                 "taken": sum(t["taken"] for t in trades),
                 "overlaps": sum(p["overlaps"] for p in pairs), "opposite": sum(p["opposite"] for p in pairs),
             },
-            "trades": list(reversed(trades))[:TRADES_SHOWN],
         }
 
-
     @staticmethod
-    def detail(strategy: str, start: float, tz: str, days: float = 30) -> dict[str, Any]:
-        """One strategy's whole record: its account, every signal it traded with the numbers the account's
-        own positions show (size, entry, exit, stop, target, P&L, why), and the same results cut by day,
-        coin and way out."""
-        trades = [_view(row, taken, full=True) for row, taken in Lab._load(time.time() - days * 86_400, strategy)]
+    def detail(strategy: str, start: float, days: float = 30) -> dict[str, Any]:
+        """One strategy's whole record: its account, and every signal it traded with the numbers the
+        account's own positions show (size, entry, exit, stop, target, P&L, why, the account after it)."""
+        trades = [_view(row, taken) for row, taken in Lab._load(time.time() - days * 86_400, strategy)]
         closed = sorted((t for t in trades if t["r"] is not None), key=lambda t: t["closed_at"])
         equity = start
         for t in closed:
             equity += t["pnl"]
             t["equity_after"] = round(equity, 2)
         record = _record(strategy, trades, edge.measure([t["r"] for t in closed]), start) if trades else None
-        return {
-            "strategy": strategy, "days": days, "start": start, "record": record,
-            "daily": _cut(closed, lambda t: trading_day(tz, t["closed_at"]), "day"),
-            "coins": _cut(closed, lambda t: t["underlying"], "coin"),
-            "exits": _cut(closed, lambda t: t["exit_reason"].split(" on ")[0].split(":")[0] or "other", "exit"),
-            "trades": list(reversed(trades))[:TRADES_SHOWN],
-        }
-
-
-def _cut(closed: list[dict[str, Any]], key: Any, name: str) -> list[dict[str, Any]]:
-    """The closed trades grouped by `key`: how many, how many won, the money and the R they made."""
-    out: dict[str, dict[str, Any]] = {}
-    for t in closed:
-        g = out.setdefault(key(t), {name: key(t), "trades": 0, "wins": 0, "pnl": 0.0, "r": 0.0})
-        g["trades"] += 1
-        g["wins"] += t["r"] > 0
-        g["pnl"] = round(g["pnl"] + t["pnl"], 2)
-        g["r"] = round(g["r"] + t["r"], 3)
-    return sorted(out.values(), key=lambda g: g[name] if name == "day" else -g["trades"])
+        return {"strategy": strategy, "days": days, "start": start, "record": record, "trades": list(reversed(trades))[:TRADES_SHOWN]}
 
 
 def _taken(row: LabTrade, requests: set[str], auto: list[Any]) -> bool:
@@ -283,9 +262,9 @@ def _taken(row: LabTrade, requests: set[str], auto: list[Any]) -> bool:
     return any(s == row.strategy and u == row.underlying and abs(o - row.opened_at) <= OPTION_MATCH_SECONDS for _, s, u, o in auto)
 
 
-def _view(row: LabTrade, taken: bool, full: bool = False) -> dict[str, Any]:
-    """A trade as the page gets it; `full` adds what its own detail shows: why, the legs, the margin."""
-    return row.model_dump(exclude={"trails", "peak"} if full else {"legs", "trails", "cost_pct", "peak", "margin", "reason"}) | {
+def _view(row: LabTrade, taken: bool) -> dict[str, Any]:
+    """A trade as the page gets it, with whether the account took it and its result in money."""
+    return row.model_dump(exclude={"trails", "peak"}) | {
         "taken": taken, "pnl": None if row.r is None else round(row.r * row.risk_cash, 2),
     }
 
