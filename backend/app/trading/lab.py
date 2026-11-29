@@ -59,9 +59,10 @@ class Lab:
         trades made) and what is free of the margin its open trades hold."""
         s: Settings = self.settings()
         with session() as db:
-            rows = db.exec(select(LabTrade.status, LabTrade.r, LabTrade.risk_cash, LabTrade.margin).where(LabTrade.strategy == strategy)).all()
-        equity = max(0.0, s.paper_starting_balance + sum(r * cash for status, r, cash, _ in rows if status == "closed" and r is not None))
-        return equity, max(0.0, equity - sum(margin for status, _, _, margin in rows if status == "open"))
+            rows = db.exec(select(LabTrade.status, LabTrade.r, LabTrade.risk_cash, LabTrade.margin, LabTrade.qty).where(LabTrade.strategy == strategy)).all()
+        made = sum(_money(r, cash, qty) or 0.0 for status, r, cash, _, qty in rows if status == "closed")
+        equity = max(0.0, s.paper_starting_balance + made)
+        return equity, max(0.0, equity - sum(margin for status, _, _, margin, _ in rows if status == "open"))
 
     @staticmethod
     def _busy(strategy: str, underlying: str) -> bool:
@@ -256,6 +257,13 @@ class Lab:
         return {"strategy": strategy, "days": days, "start": start, "record": record, "trades": list(reversed(trades))[:TRADES_SHOWN]}
 
 
+def _money(r: float | None, risk_cash: float, qty: float) -> float | None:
+    """A closed lab trade's result in money: R times what 1R was on the size it took. A trade with no
+    size made nothing — one its account could not afford, and every row from before the lab sized its
+    trades (their flat 1R was never an account's)."""
+    return None if r is None else round(r * risk_cash, 2) if qty else 0.0
+
+
 def _taken(row: LabTrade, requests: set[str], auto: list[Any]) -> bool:
     if row.family == "perp":
         return row.id in requests
@@ -265,7 +273,7 @@ def _taken(row: LabTrade, requests: set[str], auto: list[Any]) -> bool:
 def _view(row: LabTrade, taken: bool) -> dict[str, Any]:
     """A trade as the page gets it, with whether the account took it and its result in money."""
     return row.model_dump(exclude={"trails", "peak"}) | {
-        "taken": taken, "pnl": None if row.r is None else round(row.r * row.risk_cash, 2),
+        "taken": taken, "pnl": _money(row.r, row.risk_cash, row.qty),
     }
 
 
@@ -298,8 +306,9 @@ def _record(name: str, ts: list[dict[str, Any]], measured: dict[str, Any], start
 
 
 def overlaps(trades: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Every pair of strategies that held the same underlying at the same time: how often, how often
-    they pointed opposite ways, and which was right when they did."""
+    """Every pair of strategies that held the same coin at the same time: how often, how often they
+    pointed opposite ways, and the money each made on those trades (each trade counted once). The
+    one that made more on them is the better of the two when they meet."""
     now = time.time()
     pairs: dict[tuple[str, str], dict[str, Any]] = {}
     by_underlying: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -316,21 +325,17 @@ def overlaps(trades: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     continue
                 x, y = sorted((a, b), key=lambda t: t["strategy"])
                 p = pairs.setdefault((x["strategy"], y["strategy"]), {
-                    "a": x["strategy"], "b": y["strategy"], "overlaps": 0, "same": 0, "opposite": 0, "neutral": 0,
-                    "a_won": 0, "b_won": 0, "both_won": 0, "both_lost": 0, "a_r": 0.0, "b_r": 0.0,
+                    "a": x["strategy"], "b": y["strategy"], "overlaps": 0, "same": 0, "opposite": 0, "a_ids": {}, "b_ids": {},
                 })
                 p["overlaps"] += 1
-                if not x["direction"] or not y["direction"]:
-                    p["neutral"] += 1
-                    continue
-                if x["direction"] == y["direction"]:
-                    p["same"] += 1
-                    continue
-                p["opposite"] += 1
-                if x["r"] is None or y["r"] is None:
-                    continue  # still open: who was right is not known yet
-                p["a_r"] = round(p["a_r"] + x["r"], 3)
-                p["b_r"] = round(p["b_r"] + y["r"], 3)
-                key = "both_won" if x["r"] > 0 and y["r"] > 0 else "a_won" if x["r"] > 0 else "b_won" if y["r"] > 0 else "both_lost"
-                p[key] += 1
-    return sorted(pairs.values(), key=lambda p: (p["opposite"], p["overlaps"]), reverse=True)
+                if x["direction"] and y["direction"]:
+                    p["same" if x["direction"] == y["direction"] else "opposite"] += 1
+                p["a_ids"][x["id"]] = x["pnl"] or 0.0
+                p["b_ids"][y["id"]] = y["pnl"] or 0.0
+    out = []
+    for p in pairs.values():
+        a_ids, b_ids = p.pop("a_ids"), p.pop("b_ids")
+        out.append(p | {"a_trades": len(a_ids), "b_trades": len(b_ids),
+                        "a_wins": sum(v > 0 for v in a_ids.values()), "b_wins": sum(v > 0 for v in b_ids.values()),
+                        "a_pnl": round(sum(a_ids.values()), 2), "b_pnl": round(sum(b_ids.values()), 2)})
+    return sorted(out, key=lambda p: p["overlaps"], reverse=True)

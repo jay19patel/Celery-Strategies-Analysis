@@ -494,3 +494,16 @@ async def test_the_lab_trades_every_signal_the_account_took_lost_the_slot_or_ref
     assert set(rows) == {"slow", "best"} and all(t["status"] == "open" for t in rows.values())
     assert rows["best"]["taken"] and not rows["slow"]["taken"]
     assert "better trade" in rows["slow"]["note"]
+
+
+async def test_a_lab_that_fails_never_costs_the_account_its_entry(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lab writes to the database on every signal; if that breaks, the real trade still opens."""
+    best = Always("best", 3.0)
+    s = use(monkeypatch, perp, best)
+    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+
+    def broken(*_a: Any, **_k: Any) -> None:
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(runner.lab, "perp", broken)
+    assert "opened" in await runner._symbol("BTC", s) and not lab_trades()

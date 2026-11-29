@@ -151,23 +151,26 @@ async def test_a_defined_risk_credit_is_held_to_settlement_and_settled_on_the_in
     assert t.status == "closed" and "settled" in t.exit_reason and t.r == pytest.approx(0.2 / 0.8)
 
 
-def trade(strategy_name: str, direction: int, opened: float, closed: float, r: float) -> dict[str, Any]:
-    return {"strategy": strategy_name, "underlying": "BTC", "direction": direction, "opened_at": opened, "closed_at": closed, "r": r}
+def trade(strategy_name: str, direction: int, opened: float, closed: float, pnl: float) -> dict[str, Any]:
+    return {"id": f"{strategy_name}{opened}", "strategy": strategy_name, "underlying": "BTC", "direction": direction,
+            "opened_at": opened, "closed_at": closed, "pnl": pnl}
 
 
-def test_overlaps_count_opposite_calls_and_which_side_was_right() -> None:
+def test_overlaps_add_up_the_money_each_side_made_on_the_trades_they_shared() -> None:
     from app.trading.lab import overlaps
 
     pairs = overlaps([
-        trade("long", 1, 0, 100, 2.0), trade("short", -1, 50, 150, -1.0),  # overlap, opposite: long was right
-        trade("long", 1, 200, 300, -1.0), trade("short", -1, 250, 260, 1.5),  # overlap, opposite: short was right
-        trade("long", 1, 400, 500, 1.0), trade("short", 1, 450, 470, 1.0),  # overlap, same way
-        trade("long", 1, 600, 700, 1.0), trade("short", -1, 700, 800, 1.0),  # back to back: no overlap
+        trade("long", 1, 0, 100, 20.0), trade("short", -1, 50, 150, -10.0),  # overlap, opposite
+        trade("long", 1, 200, 300, -10.0), trade("short", -1, 250, 260, 15.0), trade("short", -1, 270, 280, 5.0),  # one long, two shorts
+        trade("long", 1, 400, 500, 10.0), trade("short", 1, 450, 470, 10.0),  # overlap, same way
+        trade("long", 1, 600, 700, 99.0), trade("short", -1, 700, 800, 99.0),  # back to back: no overlap, not counted
     ])
     [p] = pairs
     assert (p["a"], p["b"]) == ("long", "short")
-    assert p["overlaps"] == 3 and p["opposite"] == 2 and p["same"] == 1
-    assert p["a_won"] == 1 and p["b_won"] == 1 and p["a_r"] == pytest.approx(1.0) and p["b_r"] == pytest.approx(0.5)
+    assert p["overlaps"] == 4 and p["opposite"] == 3 and p["same"] == 1
+    # the long that overlapped two shorts is counted once: 20 - 10 + 10, against -10 + 15 + 5 + 10
+    assert (p["a_trades"], p["a_pnl"], p["b_trades"], p["b_pnl"]) == (3, 20.0, 4, 20.0)
+    assert (p["a_wins"], p["b_wins"]) == (2, 3)
 
 
 async def test_each_strategy_carries_its_equity_in_the_order_its_trades_closed_and_sizes_on_it(lab: tuple[Lab, Market]) -> None:
@@ -249,3 +252,20 @@ async def test_a_strategys_detail_has_every_signal_with_its_why_and_its_account_
     assert newest["taken"] is False and "legs" in newest and "margin" in newest  # the full view
     assert Lab.detail("nobody", 1000.0, 30)["record"] is None  # a strategy with no trades is an empty page, not an error
 
+
+
+async def test_a_row_from_before_the_lab_sized_its_trades_counts_in_r_but_not_in_money(lab: tuple[Lab, Market]) -> None:
+    """Such rows have no size and a flat 1R; their money was never an account's, here or on the page."""
+    lb, m = lab
+    with session() as db:
+        db.add(LabTrade(id="old", strategy="a", family="perp", underlying="BTC", direction=1, status="closed", opened_at=time.time() - 3600,
+                        closed_at=time.time() - 60, r=-5.0, risk_cash=20.0))
+        db.commit()
+    assert lb.account("a") == (1000.0, 1000.0)  # not 900
+    perp(lb, "a", 1)
+    assert rows()["a"].qty == 20  # sized on the whole 1,000
+    m.books["BTCUSD"] = (None, None, 102.0)
+    await lb.check()
+    d = Lab.detail("a", 1000.0, 30)
+    assert d["record"]["equity"] == pytest.approx(1040.0) and d["record"]["total_r"] == pytest.approx(-3.0)
+    assert [t["pnl"] for t in d["trades"]] == [pytest.approx(40.0), 0.0]

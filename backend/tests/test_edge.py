@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -155,6 +156,12 @@ def test_the_paper_demo_shows_on_performance_and_leaves_the_accounts_sizing_and_
     assert stats["overall"]["trades"] == paper + 1 and stats["overall"]["max_drawdown"] >= 0
     assert env.trading.risk_scale("paper", "supertrend", 1_000.0 + stats["overall"]["pnl"]) == (1.0, "")  # no drawdown, no losing days
     assert env.trading.drawdown_breach("paper", 1_000.0 + stats["overall"]["pnl"]) == ""
+    with session() as s:
+        demo_trades = s.exec(select(Structure).where(Structure.id != "supertrend-0")).all()
+        pnls = [st.pnl or 0.0 for st in sorted(demo_trades, key=lambda st: st.closed_at or 0)]
+    assert all((st.closed_at or 0) < time.time() - 4.5 * 86_400 for st in demo_trades)  # none in the losing-day rule's three days
+    running = [sum(pnls[: i + 1]) for i in range(len(pnls))]
+    assert running[-1] >= max(running) - 1e-9  # the set ends at its own high: no drawdown
     view = env.trading.structures_by_id(["demo-0"])
     assert view and view[0]["legs"] and view[0]["pnl"] == pytest.approx(view[0]["entry_cash"] + view[0]["exit_cash"] - view[0]["fees"])
     demo.clear()

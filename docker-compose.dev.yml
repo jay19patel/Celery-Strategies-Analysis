@@ -1,7 +1,6 @@
-# Local development, merged into docker-compose.yml by `docker compose` on its own (a server that
-# should not reload runs `docker compose -f docker-compose.yml up -d`). The code is mounted and uvicorn
-# restarts the engine when a file changes: no rebuild. A new dependency in pyproject.toml still needs
-# `make docker`.
+# Local development only, layered on docker-compose.yml by `make docker`: the code is mounted and uvicorn
+# restarts the engine when a file changes, so no rebuild (a new dependency in pyproject.toml still needs
+# `make docker`). A plain `docker compose up -d` — what a server runs — leaves it out.
 services:
   backend:
     volumes:

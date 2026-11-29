@@ -6,7 +6,7 @@ Lab (each strategy's own account) and Performance (the paper account).
 
 Made-up `demo_*` strategies only, closed trades only, so no real strategy's record, account or open slot
 is touched and no exit ever runs on them. The paper set also leaves the account's sizing alone: every
-trade closed 4 to 30 days ago (the losing-day rule reads the last three) and the run ends at its own
+trade closed 4.75 to 30 days ago (the losing-day rule reads the last three) and the run ends at its own
 high (so it adds no drawdown). Lab ids start with `demo:`, paper ones with `demo-`; `--clear` deletes
 exactly those.
 """
@@ -109,7 +109,7 @@ def _paper(rng: random.Random, s: Settings, now: float) -> list[tuple[Structure,
     draft = []
     for name, kind, win_rate, count in PAPER:
         for _ in range(count):
-            draft.append((now - rng.uniform(4, 30) * DAY, name, kind, rng.random() < win_rate))
+            draft.append((now - rng.uniform(6, 30) * DAY, name, kind, rng.random() < win_rate))  # closed by 4.75 days ago at the latest
     out: list[tuple[Structure, list[Leg]]] = []
     run = peak = 0.0
     for i, (opened, name, kind, won) in enumerate(sorted(draft)):
@@ -117,7 +117,7 @@ def _paper(rng: random.Random, s: Settings, now: float) -> list[tuple[Structure,
         run += out[-1][0].pnl or 0.0
         peak = max(peak, run)
     if run < peak:  # end at the run's high: the set adds no drawdown to the account's sizing
-        out.append(_structure(len(out), now - 4 * DAY, "demo_trend_breakout", "perp", True, rng, s, need=peak - run + 0.5))
+        out.append(_structure(len(out), now - 6 * DAY, "demo_trend_breakout", "perp", True, rng, s, need=peak - run + 0.5))
     return out
 
 
@@ -132,9 +132,9 @@ def _structure(i: int, opened: float, name: str, kind: str, won: bool, rng: rand
         entry = PRICE[underlying] * rng.uniform(0.95, 1.05)
         stop_dist = entry * rng.uniform(0.006, 0.012)
         qty = max(1, math.floor(risk / (stop_dist * cv)))
-        r = need / (qty * stop_dist * cv) if need else (rng.uniform(1.2, 2.4) if won else -rng.uniform(0.9, 1.05))
-        exit_ = entry + side * r * stop_dist
         fees = round(2 * 0.0005 * 1.18 * entry * qty * cv, 4)
+        r = (need + fees) / (qty * stop_dist * cv) if need else (rng.uniform(1.2, 2.4) if won else -rng.uniform(0.9, 1.05))
+        exit_ = entry + side * r * stop_dist
         closed = opened + rng.uniform(1, 10) * 3600
         st = Structure(**common, underlying=underlying, expiry=opened + 24 * 3600, qty=qty, entry_spot=round(entry, 2),
                        exit_spot=round(exit_, 2), entry_cash=round(-side * entry * qty * cv, 6), exit_cash=round(side * exit_ * qty * cv, 6),

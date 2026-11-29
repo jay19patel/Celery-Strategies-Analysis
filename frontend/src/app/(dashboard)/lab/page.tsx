@@ -107,10 +107,10 @@ export default function LabPage() {
 
           <Section
             title="When strategies overlapped"
-            description="Each row is one strategy against each column, on the trades where both held the same coin and pointed opposite ways."
+            description="Read across a row: how much more (green) or less (red) that strategy made than each column, on the trades where both held the same coin at once."
           >
             {data.pairs.length ? (
-              <OverlapMatrix pairs={data.pairs} order={ranked.map((s) => s.strategy)} label={label} />
+              <OverlapMatrix pairs={data.pairs} strategies={ranked} label={label} />
             ) : (
               <Empty title="No overlaps yet">When two strategies hold the same coin at once, the pair is counted here.</Empty>
             )}

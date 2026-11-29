@@ -344,14 +344,14 @@ def tpo(rows: list[Any], bins: int = 40, period: int = TPO_PERIOD, label: str = 
 # -- one reading ----------------------------------------------------------------------
 
 
-def poc_path(candles: list[Candle], today: int, step: int = TPO_PERIOD) -> list[list[float]]:
+def poc_path(candles: list[Candle], today: int, source: str = "15m", step: int = TPO_PERIOD) -> list[list[float]]:
     """Today's point of control as the day developed it: [time, POC] at each half hour from the first
     hour on, each read of only what had traded by then. A POC that keeps stepping one way is the day's
     value moving, and the market's fair price is the newest step."""
     day = [c for c in candles if c.time >= today]
     out: list[list[float]] = []
     for end in range(today + 2 * step, (day[-1].time if day else today) + step, step):
-        p = build([c for c in day if c.time < end], source="1m")
+        p = build([c for c in day if c.time < end], source=source)
         if p:
             out.append([end, p.poc])
     return out
@@ -407,5 +407,5 @@ def read(rows: list[Any], source: str = "15m", days: int = 5, composite_days: in
         days=daily, sessions=sessions,
         naked_pocs=naked[:10],
         tpo=tpo([c for c in candles if c.time >= today], label=_day_label(today)),
-        poc_path=poc_path(candles, today),
+        poc_path=poc_path(candles, today, source),
     )

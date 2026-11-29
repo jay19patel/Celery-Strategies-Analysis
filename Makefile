@@ -13,7 +13,7 @@ dev-frontend:  ## Dashboard only, with hot reload
 	cd frontend && npm run dev
 
 docker:  ## Build and start the backend in Docker (detached)
-	docker compose up -d --build
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 docker-logs:  ## Follow the backend container's logs
 	docker compose logs -f backend

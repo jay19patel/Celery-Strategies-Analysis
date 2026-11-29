@@ -29,9 +29,9 @@ cp .env.example .env      # set AUTH_PIN
 make docker               # build and start on :8000; make docker-logs / make docker-down
 ```
 
-`docker-compose.override.yml` (merged automatically) mounts `backend/app` and reloads the engine when a
+`make docker` adds `docker-compose.dev.yml`, which mounts `backend/app` and reloads the engine when a
 file changes, so a code change needs no rebuild; a new dependency in `pyproject.toml` still needs
-`make docker`. On a server, `docker compose -f docker-compose.yml up -d` runs without the reload.
+`make docker`. On a server, a plain `docker compose up -d` runs without the reload.
 
 The database, its lock and the option-chain snapshots live in the `tradebuddy-data` volume and survive
 rebuilds. Point the dashboard's `BACKEND_URL` (and `NEXT_PUBLIC_WS_URL` for the live socket) at this host; put TLS in

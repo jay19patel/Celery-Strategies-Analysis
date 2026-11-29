@@ -1098,16 +1098,17 @@ export interface LabStrategy {
 export interface LabPair {
   a: string;
   b: string;
+  /** how many times the two held the same coin at once */
   overlaps: number;
   same: number;
   opposite: number;
-  neutral: number;
-  a_won: number;
-  b_won: number;
-  both_won: number;
-  both_lost: number;
-  a_r: number;
-  b_r: number;
+  /** each side's trades in those overlaps, counted once, and the money they made */
+  a_trades: number;
+  b_trades: number;
+  a_wins: number;
+  b_wins: number;
+  a_pnl: number;
+  b_pnl: number;
 }
 
 /** One lab trade, with everything its own detail shows (`GET /lab/{strategy}`). */
