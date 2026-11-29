@@ -37,7 +37,7 @@ from app.options.strategies import Plan
 from app.settings import Settings
 from app.strategies.base import Decision, Strategy
 from app.trading import edge
-from app.trading.risk import direction
+from app.trading.risk import direction, trading_day
 
 OPTION_MATCH_SECONDS = 120  # the account's structure opened in the same cycle as the lab's trade
 TRADES_SHOWN = 1000  # newest first; the page pages through them
@@ -97,7 +97,7 @@ class Lab:
                 direction=1 if d.side == "buy" else -1, opened_at=now, entry=entry, stop=d.stop, initial_stop=d.stop,
                 target=d.target, peak=entry, cost_pct=cost_pct, trails=strategy.trails,
                 until=now + strategy.max_hold_hours * 3600, qty=qty, margin=qty * contract_value * entry / leverage,
-                risk_cash=qty * contract_value * abs(entry - d.stop), note="" if qty else TOO_SMALL,
+                risk_cash=qty * contract_value * abs(entry - d.stop), note="" if qty else TOO_SMALL, reason=d.reason[:300],
             ))
             db.commit()
 
@@ -110,7 +110,7 @@ class Lab:
                 db.add(row)
                 db.commit()
 
-    def option(self, plan: Plan, assessment: dict[str, Any], lots: int, note: str = "") -> None:
+    def option(self, plan: Plan, assessment: dict[str, Any], lots: int, note: str = "", why: str = "") -> None:
         """An option structure that passed its strategy's score and checks, as `lots` (what the
         strategy's own account risks on it), capped by the margin that account has free."""
         if self._busy(plan.strategy, plan.underlying):
@@ -124,7 +124,7 @@ class Lab:
             db.add(LabTrade(
                 id=f"{plan.strategy}:{plan.underlying}:{int(now)}", strategy=plan.strategy, family="options",
                 underlying=plan.underlying, opened_at=now, note=(note if lots else f"{note} — {TOO_SMALL}".removeprefix(" — "))[:300],
-                qty=lots, margin=lots * unit, risk_cash=lots * unit, direction=direction(net_delta),
+                qty=lots, margin=lots * unit, risk_cash=lots * unit, direction=direction(net_delta), reason=why[:300],
                 expiry=plan.expiry, worst_case=unit, fees=a["round_trip_fees"],
                 settle=a["net_premium"] > 0 and a["max_loss"] is not None,
                 legs=[{"symbol": leg.symbol, "kind": leg.kind, "strike": leg.strike, "side": leg.side, "size": leg.ratio,
@@ -210,17 +210,23 @@ class Lab:
     # -- the record ------------------------------------------------------------------------------
 
     @staticmethod
-    def stats(start: float, days: float = 30) -> dict[str, Any]:
-        """Each strategy's record on every signal, on its own account of `start`, what the real
-        account took of it, and the overlaps."""
-        since = time.time() - days * 86_400
+    def _load(since: float, strategy: str = "") -> list[tuple[LabTrade, bool]]:
+        """The lab's trades opened since `since` (one strategy's, or all), oldest first, each with
+        whether the account took the same signal."""
         with session() as db:
-            rows = db.exec(select(LabTrade).where(col(LabTrade.opened_at) >= since).order_by(col(LabTrade.opened_at))).all()
+            q = select(LabTrade).where(col(LabTrade.opened_at) >= since)
+            rows = db.exec((q.where(LabTrade.strategy == strategy) if strategy else q).order_by(col(LabTrade.opened_at))).all()
             auto = db.exec(select(Structure.request_id, Structure.strategy, Structure.underlying, Structure.opened_at).where(
                 Structure.source == "auto", col(Structure.opened_at) >= since - OPTION_MATCH_SECONDS, Structure.status != "failed",
             )).all()
         requests = {req for req, *_ in auto}
-        trades = [_view(row, _taken(row, requests, auto)) for row in rows]
+        return [(row, _taken(row, requests, auto)) for row in rows]
+
+    @staticmethod
+    def stats(start: float, days: float = 30) -> dict[str, Any]:
+        """Each strategy's record on every signal, on its own account of `start`, what the real
+        account took of it, and the overlaps."""
+        trades = [_view(row, taken) for row, taken in Lab._load(time.time() - days * 86_400)]
         by: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for t in trades:
             by[t["strategy"]].append(t)
@@ -238,14 +244,48 @@ class Lab:
         }
 
 
+    @staticmethod
+    def detail(strategy: str, start: float, tz: str, days: float = 30) -> dict[str, Any]:
+        """One strategy's whole record: its account, every signal it traded with the numbers the account's
+        own positions show (size, entry, exit, stop, target, P&L, why), and the same results cut by day,
+        coin and way out."""
+        trades = [_view(row, taken, full=True) for row, taken in Lab._load(time.time() - days * 86_400, strategy)]
+        closed = sorted((t for t in trades if t["r"] is not None), key=lambda t: t["closed_at"])
+        equity = start
+        for t in closed:
+            equity += t["pnl"]
+            t["equity_after"] = round(equity, 2)
+        record = _record(strategy, trades, edge.measure([t["r"] for t in closed]), start) if trades else None
+        return {
+            "strategy": strategy, "days": days, "start": start, "record": record,
+            "daily": _cut(closed, lambda t: trading_day(tz, t["closed_at"]), "day"),
+            "coins": _cut(closed, lambda t: t["underlying"], "coin"),
+            "exits": _cut(closed, lambda t: t["exit_reason"].split(" on ")[0].split(":")[0] or "other", "exit"),
+            "trades": list(reversed(trades))[:TRADES_SHOWN],
+        }
+
+
+def _cut(closed: list[dict[str, Any]], key: Any, name: str) -> list[dict[str, Any]]:
+    """The closed trades grouped by `key`: how many, how many won, the money and the R they made."""
+    out: dict[str, dict[str, Any]] = {}
+    for t in closed:
+        g = out.setdefault(key(t), {name: key(t), "trades": 0, "wins": 0, "pnl": 0.0, "r": 0.0})
+        g["trades"] += 1
+        g["wins"] += t["r"] > 0
+        g["pnl"] = round(g["pnl"] + t["pnl"], 2)
+        g["r"] = round(g["r"] + t["r"], 3)
+    return sorted(out.values(), key=lambda g: g[name] if name == "day" else -g["trades"])
+
+
 def _taken(row: LabTrade, requests: set[str], auto: list[Any]) -> bool:
     if row.family == "perp":
         return row.id in requests
     return any(s == row.strategy and u == row.underlying and abs(o - row.opened_at) <= OPTION_MATCH_SECONDS for _, s, u, o in auto)
 
 
-def _view(row: LabTrade, taken: bool) -> dict[str, Any]:
-    return row.model_dump(exclude={"legs", "trails", "cost_pct", "peak", "margin"}) | {
+def _view(row: LabTrade, taken: bool, full: bool = False) -> dict[str, Any]:
+    """A trade as the page gets it; `full` adds what its own detail shows: why, the legs, the margin."""
+    return row.model_dump(exclude={"trails", "peak"} if full else {"legs", "trails", "cost_pct", "peak", "margin", "reason"}) | {
         "taken": taken, "pnl": None if row.r is None else round(row.r * row.risk_cash, 2),
     }
 

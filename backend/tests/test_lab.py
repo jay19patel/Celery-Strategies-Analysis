@@ -227,3 +227,29 @@ def test_the_demo_trades_fill_the_lab_and_clearing_them_leaves_every_other_trade
     assert added > 100 and {r["strategy"] for r in Lab.stats(1000.0)["strategies"]} >= {"real", "demo_trend_breakout"}
     assert demo_lab.clear() == added
     assert [r["strategy"] for r in Lab.stats(1000.0)["strategies"]] == ["real"]
+
+
+async def test_a_strategys_detail_has_every_signal_with_its_why_its_account_and_the_results_cut_three_ways(lab: tuple[Lab, Market]) -> None:
+    lb, m = lab
+    other = strategy("b", trails=False)
+    lb.perp(other, "ETHUSD", "ETH", 1, Decision("buy", "other idea", entry=100.0, stop=99.0, target=102.0), 0.0, 1.0, 0.0)
+    lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 1, Decision("buy", "closed over VAH on stacked buying", entry=100.0, stop=99.0, target=102.0), 0.0, 1.0, 0.0)
+    m.books["BTCUSD"] = (None, None, 102.0)
+    m.books["ETHUSD"] = (None, None, 100.0)
+    await lb.check()  # a hits its target
+    lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 2, Decision("buy", "again", entry=100.0, stop=99.0, target=105.0), 0.0, 1.0, 0.0)  # entered at the touch, 102
+    m.books["BTCUSD"] = (None, None, 98.0)
+    await lb.check()  # and stopped out
+    d = Lab.detail("a", 1000.0, "UTC", 30)
+    assert d["strategy"] == "a" and d["record"]["trades"] == 2 and {t["strategy"] for t in d["trades"]} == {"a"}  # b's signal is not here
+    newest, oldest = d["trades"]
+    assert oldest["reason"] == "closed over VAH on stacked buying" and oldest["exit_reason"] == "target" and oldest["qty"] == 20
+    assert oldest["equity_after"] == pytest.approx(1040.0) and newest["equity_after"] == pytest.approx(d["record"]["equity"])
+    assert newest["taken"] is False and "legs" in newest and "margin" in newest  # the full view
+    assert [(c["coin"], c["trades"]) for c in d["coins"]] == [("BTC", 2)]
+    assert sorted(e["exit"] for e in d["exits"]) == ["stop loss", "target"]
+    [day] = d["daily"]
+    assert day["trades"] == 2 and day["wins"] == 1 and day["pnl"] == pytest.approx(d["record"]["pnl"])
+    assert Lab.detail("nobody", 1000.0, "UTC", 30)["record"] is None  # a strategy with no trades is an empty page, not an error
+    assert "reason" not in Lab.stats(1000.0)["trades"][0]  # the list stays light
+

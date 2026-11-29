@@ -33,6 +33,13 @@ SPECS: list[tuple[str, str, float, float, float, int]] = [
     ("demo_scalp_losing", "perp", 0.30, 1.0, 1.1, 44),  # loses: costs eat it
     ("demo_long_call", "options", 0.30, 2.4, 1.0, 30),  # a bought option: take profit or lose the premium
 ]
+WHY = {
+    "demo_trend_breakout": "closed over yesterday's VAH on stacked buying, delta {d:+,.0f}",
+    "demo_range_fade": "rejected at the day's high on absorption; the tape sold into it ({d:+,.0f})",
+    "demo_iron_condor": "regime score {s}: inside the last range, ATM IV over realised volatility",
+    "demo_scalp_losing": "5m EMA cross on {d:+,.0f} delta",
+    "demo_long_call": "regime score {s}: trend day, IV cheap against realised",
+}
 NOTES = ["the account's pick", "demo_iron_condor scored higher", "no room: paper already holds an automatic BTC position (demo_iron_condor)",
          "lab only: switched to trade on no broker", ""]
 CONTRACT = {"BTC": 0.001, "ETH": 0.01}
@@ -57,6 +64,7 @@ def _trades(name: str, family: str, win_rate: float, win_r: float, loss_r: float
         row: dict[str, Any] = {
             "id": f"demo:{name}:{i}", "strategy": name, "family": family, "underlying": underlying, "direction": direction,
             "status": "closed", "opened_at": opened, "closed_at": closed, "note": rng.choice(NOTES), "r": r,
+            "reason": WHY[name].format(d=rng.uniform(40, 400) * (direction or 1), s=rng.randint(60, 90)),
         }
         if family == "perp":
             entry = PRICE[underlying] * rng.uniform(0.9, 1.1)

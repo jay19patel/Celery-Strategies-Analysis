@@ -79,7 +79,7 @@ Delta REST (chain every 30s, bars 5m) ─┴─► MarketFeed ─► Desk (chain
   `lab.py` — the strategy lab: every signal of every strategy traded on its own (no broker; a
   position another strategy holds blocks nothing), each strategy on its own paper account of
   `paper_starting_balance`, sized like the paper broker, at the account's exits, so strategies are
-  compared on all they said; the Strategy Lab page.
+  compared on all they said; the Strategy Lab page, and a page per strategy with every signal it gave.
 - `app/brokers/` — a broker executes one leg (IOC limit) and reports its account; structures are the
   trading service's, recorded the same way for both brokers.
 - `app/ai/llm.py` — LiteLLM: any provider by model id, primary then fallbacks in order.

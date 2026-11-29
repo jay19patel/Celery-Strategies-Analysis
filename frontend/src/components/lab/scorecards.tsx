@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { R, TOOLTIP_STYLE, VERDICT } from "@/components/lab/shared";
@@ -64,7 +66,8 @@ export function Scorecards({ strategies, label }: { strategies: LabStrategy[]; l
       {strategies.map((s) => {
         const verdict = VERDICT[s.verdict];
         return (
-          <Card key={s.strategy}>
+          <Link key={s.strategy} href={`/lab/${encodeURIComponent(s.strategy)}`} className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+          <Card className="h-full transition-colors group-hover:border-primary/40">
             <CardContent className="space-y-3 py-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -86,8 +89,12 @@ export function Scorecards({ strategies, label }: { strategies: LabStrategy[]; l
                 <Fact label="Worst dip"><span className={s.max_drawdown_pct ? "text-loss" : undefined}>{s.max_drawdown_pct ? `-${num(s.max_drawdown_pct, 1)}%` : "—"}</span></Fact>
               </div>
               <Split s={s} />
+              <div className="flex items-center justify-end gap-0.5 text-[11.5px] font-medium text-primary">
+                All {s.trades + s.open} trades <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+              </div>
             </CardContent>
           </Card>
+          </Link>
         );
       })}
     </div>

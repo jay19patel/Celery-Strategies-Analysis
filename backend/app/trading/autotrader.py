@@ -217,7 +217,8 @@ class AutoTrader:
         for name, (entry, assessment) in lab.items():
             note = entry["status"] if entry["status"] != "candidate" else full or (
                 "the account's pick" if chosen and name == chosen["strategy"] else f"{chosen['label'] if chosen else 'another'} scored higher")
-            self.lab.option(plans[name], assessment, lots_for_risk(self.lab.account(name)[0], assessment, s), note)
+            self.lab.option(plans[name], assessment, lots_for_risk(self.lab.account(name)[0], assessment, s), note,
+                            f"regime score {entry['score']}: {'; '.join(entry['reasons'])}")
         if full:
             dec.reason = full
             return

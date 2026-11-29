@@ -302,3 +302,12 @@ def test_a_log_line_is_one_json_object_with_its_ids() -> None:
     record.structure_id = "s1"
     line = json.loads(JsonFormatter().format(record))
     assert line["message"] == "stop moved on s1" and line["structure_id"] == "s1" and line["level"] == "warning"
+
+
+def test_the_lab_strategy_route_returns_the_detail(client: TestClient) -> None:
+    from app import demo_lab
+
+    login(client)
+    demo_lab.seed()
+    body = client.get("/api/lab/demo_trend_breakout?days=30").json()
+    assert body["record"]["trades"] > 30 and body["trades"][0]["reason"] and body["daily"] and body["coins"] and body["exits"]

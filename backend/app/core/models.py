@@ -249,6 +249,7 @@ class LabTrade(SQLModel, table=True):
     opened_at: float = Field(index=True)
     closed_at: float | None = None
     note: str = ""  # what the account did with the same signal, when it did not take it
+    reason: str = ""  # why the strategy gave the signal: its own words, as the account would have been told
     exit_reason: str = ""
     r: float | None = None  # the result in multiples of the risk, after costs
     pnl_pct: float | None = None  # perp: % of notional; options: % of the worst case
