@@ -470,14 +470,15 @@ export function SecurityTab() {
     }
   };
 
-  const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
+  // A new PIN is 6 digits; the one being proved can be as long as the login accepts (12), e.g. a server's first PIN.
+  const digits = (v: string, max = 6) => v.replace(/\D/g, "").slice(0, max);
   return (
     <>
     <Section title="Dashboard PIN" description="Stored as an Argon2 hash. Every page, API route and the live stream need it.">
       <form onSubmit={submit} className="grid max-w-3xl gap-4 sm:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="pin-current">Current PIN</Label>
-          <Input id="pin-current" type="password" inputMode="numeric" autoComplete="current-password" className="num" value={current} onChange={(e) => setCurrent(digits(e.target.value))} />
+          <Input id="pin-current" type="password" inputMode="numeric" autoComplete="current-password" className="num" value={current} onChange={(e) => setCurrent(digits(e.target.value, 12))} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="pin-new">New PIN (6 digits)</Label>
@@ -516,7 +517,7 @@ export function SecurityTab() {
           <Label htmlFor="reset-pin">Login PIN</Label>
           <Input
             id="reset-pin" type="password" inputMode="numeric" autoComplete="current-password" className="num"
-            value={resetPin} onChange={(e) => setResetPin(digits(e.target.value))}
+            value={resetPin} onChange={(e) => setResetPin(digits(e.target.value, 12))}
           />
         </div>
       </Confirm>

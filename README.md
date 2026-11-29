@@ -20,6 +20,12 @@ make install && make dev  # backend on :8000, dashboard on :3000
 Open **http://localhost:3000** and unlock with your PIN. Paper trading on live market data starts
 immediately: no exchange keys needed. The halves alone: `make dev-backend`, `make dev-frontend`.
 
+## Production
+
+The engine runs on `nj-studio` at https://tbapis.njtechstudio.in and the dashboard on Vercel: how both
+are set up (Docker, nginx, certificates, the Vercel project) and how to update them is in
+[docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Backend in Docker
 
 The dashboard is deployed separately; Docker runs the backend only (`docker-compose.yml`, `backend/Dockerfile`).
