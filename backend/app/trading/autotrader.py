@@ -87,9 +87,7 @@ class AutoTrader:
         return [b for b in s.active_brokers if s.auto_on(b)]
 
     async def cycle(self) -> str:
-        brokers = self.brokers()
-        if not brokers:
-            return "auto-trading is off on every active broker"
+        brokers = self.brokers()  # none is fine: the lab still trades every structure
         if not registry.enabled(self.settings(), "options"):
             return "no option strategy is switched on"
         out = []
@@ -149,7 +147,10 @@ class AutoTrader:
 
     async def _decide(self, dec: Decision, underlying: str, brokers: list[str], s: Settings) -> None:
         no_room = {b: why for b in brokers if (why := self._room(b, underlying))}
-        full = "no room: " + "; ".join(f"{b} {why}" for b, why in no_room.items()) if len(no_room) == len(brokers) else ""
+        full = (
+            "auto-trading is off on every active broker" if not brokers
+            else "no room: " + "; ".join(f"{b} {why}" for b, why in no_room.items()) if len(no_room) == len(brokers) else ""
+        )
         strategies = {n: p for n, p in registry.enabled(s, "options").items() if s.strategy_on(n, underlying)}
         if not strategies:
             dec.reason = f"no option strategy is switched on for {underlying}"
@@ -216,7 +217,7 @@ class AutoTrader:
         for name, (entry, assessment) in lab.items():
             note = entry["status"] if entry["status"] != "candidate" else full or (
                 "the account's pick" if chosen and name == chosen["strategy"] else f"{chosen['label'] if chosen else 'another'} scored higher")
-            self.lab.option(plans[name], assessment, note)
+            self.lab.option(plans[name], assessment, lots_for_risk(self.lab.account(name)[0], assessment, s), note)
         if full:
             dec.reason = full
             return

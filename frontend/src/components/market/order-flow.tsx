@@ -3,7 +3,7 @@
 // The auction read: the day's bias, the option book's gamma, the tape's order flow and its
 // footprint. Every number here comes from the backend's own readings; nothing is recomputed.
 
-import { Activity, Compass, Crosshair, Footprints, Sigma } from "lucide-react";
+import { Activity, Compass, Crosshair, EyeOff, Footprints, Sigma } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { Empty, Loading } from "@/components/shared/states";
@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { num, pct, time } from "@/lib/format";
 import { useApi } from "@/lib/live";
-import type { DayBias, GammaExposure, KeyLevel, OptionsPremium, OrderFlow } from "@/lib/types";
+import type { DayBias, GammaExposure, HiddenSetup, KeyLevel, OptionsPremium, OrderFlow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const TOOLTIP = { backgroundColor: "var(--popover)", color: "var(--popover-foreground)", borderRadius: 12, border: "none", boxShadow: "0 8px 30px rgb(0 0 0 / 0.16)", fontSize: 12 };
@@ -325,6 +325,49 @@ export function KeyLevelsCard({ levels, price }: { levels: KeyLevel[] | undefine
                   <span className="num text-[11.5px] text-muted-foreground">
                     LVN {num(k.lvn, 2)} · single print {num(k.single_print, 2)}
                   </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A high-volume node the tape defended: sellers hit it with market orders (buyers, for a seller) and
+ * price would not go through. Armed waits for a close past the heavy delta line; triggered just closed. */
+export function HiddenCard({ setups, price }: { setups: HiddenSetup[] | undefined; price: number }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <EyeOff className="size-4 text-primary" /> Hidden buyer / seller
+        </CardTitle>
+        <span className="text-[11.5px] text-muted-foreground">a volume node that held under heavy delta</span>
+      </CardHeader>
+      <CardContent className="text-[12.5px]">
+        {!setups?.length ? (
+          <p className="text-[11.5px] text-muted-foreground">
+            None right now: no high-volume node is being hit by market orders while price holds it.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {setups.map((s) => {
+              const buy = s.side === "buy";
+              return (
+                <li key={`${s.side}${s.zone[0]}`} className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={tone(s.side)}>{buy ? "hidden buyer" : "hidden seller"}</Badge>
+                    <Badge variant={s.state === "triggered" ? "primary" : "default"}>{s.state === "triggered" ? "closed through" : "waiting"}</Badge>
+                    <span className="num font-semibold">{num(s.zone[0], 2)} – {num(s.zone[1], 2)}</span>
+                    {price > 0 && <span className="num text-[11.5px] text-muted-foreground">price {num(price, 2)}</span>}
+                  </div>
+                  <p className="num text-[11.5px] text-muted-foreground">
+                    {s.state === "armed" ? `needs a close ${buy ? "above" : "below"} ${num(s.line, 2)}` : `closed ${buy ? "above" : "below"} ${num(s.line, 2)}`}
+                    {" · "}stop {buy ? "under" : "over"} {num(s.extreme, 2)}
+                    {" · "}{s.heavy} of {s.bars} bars {buy ? "sold" : "bought"} into it
+                  </p>
                 </li>
               );
             })}

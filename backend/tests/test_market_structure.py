@@ -338,6 +338,18 @@ def test_the_tpo_value_area_contains_its_point_of_control():
     assert all(r["price"] in t.single_prints for r in t.rows if r["single"])
 
 
+def test_the_poc_path_follows_the_day_as_value_migrates_up():
+    day = 1_800_000_000 // DAY * DAY
+    # Four hours of minutes: the price drifts up an hour at a time and every hour trades more than the one before it.
+    minutes = [Candle(day + i * 60, 100.0 + i // 60, 100.4 + i // 60, 99.6 + i // 60, 100.0 + i // 60, (10, 10, 30, 60)[i // 60]) for i in range(240)]
+    path = pf.poc_path(minutes, day)
+    pocs = [p for _, p in path]
+    assert len(pocs) >= 6 and all(day <= t <= day + 4 * 3600 + 1800 for t, _ in path)
+    assert pocs == sorted(pocs) and pocs[-1] - pocs[0] >= 2.0  # it steps up, never back, and ends near the heavy last hour
+    assert pf.poc_path(minutes, day + 10 * 3600) == []  # no bar yet today: no path
+    assert pf.read([*walk(40, seed=5)]).poc_path is not None
+
+
 def test_profile_refuses_without_enough_bars():
     assert pf.read(walk(10)).ready is False
     assert pf.build([]) is None

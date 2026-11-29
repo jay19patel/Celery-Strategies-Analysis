@@ -16,7 +16,6 @@ class BullPutSpread(OptionStrategy):
     label = "Bull Put Spread"
     view, premium, risk = "bullish", "credit", "defined"
     summary = "Sell an OTM put, buy a lower put. Profits if price holds above the short strike."
-    default_on = True
     Params = ShortDeltaWings
 
     def pick(self, quotes: list[OptionQuote], spot: float) -> Picked:

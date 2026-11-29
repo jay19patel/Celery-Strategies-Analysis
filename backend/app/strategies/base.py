@@ -130,7 +130,7 @@ class Strategy(ABC):
     target_rule: ClassVar[str]
     interval: ClassVar[str]
     lookback: ClassVar[int]  # closed bars of `interval` handed over
-    default_on: ClassVar[bool] = False  # a new strategy starts off until it is switched on
+    default_on: ClassVar[bool] = True  # on from the start (paper only: Delta needs its own `live` switch); a strategy that should wait sets False
     # The guard's trailing stop (from +1R, 1R behind). A trend that is held for days gives back more
     # to that trail than it saves: off for those, and their stop stays where the strategy set it.
     trails: ClassVar[bool] = True
@@ -206,7 +206,7 @@ class OptionStrategy(ABC):
     risk: ClassVar[str]  # defined | undefined
     summary: ClassVar[str]
     required_checks: ClassVar[tuple[str, ...]] = SELLER_CHECKS  # which `assess` checks bind
-    default_on: ClassVar[bool] = False
+    default_on: ClassVar[bool] = True
     Params: ClassVar[type[Params]] = OptionParams
 
     def __init__(self, params: dict[str, Any] | None = None) -> None:

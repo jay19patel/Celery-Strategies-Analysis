@@ -4,7 +4,7 @@ the auction and the option book defend, it is the setup worth taking. Trades the
 
 from __future__ import annotations
 
-from app.strategies._auction import NEAR_PCT, STOP_BUFFER_ATR, AuctionParams, fresh, stop_buffer, trade
+from app.strategies._auction import NEAR_PCT, STOP_BUFFER_ATR, AuctionParams, confirmed, fresh, stop_buffer, trade
 from app.strategies.base import Context, Decision, Strategy, bracket, none
 
 
@@ -18,7 +18,7 @@ def _at(price: float, levels: dict, names: tuple[str, ...]) -> tuple[str, float]
 
 class APlusAuction(Strategy):
     name = "a_plus_auction"
-    default_on = True
+    version = 2  # v2: an absorption is taken on the bar after it, once that bar confirmed it
     label = "A+ value edge + OI wall"
     summary = "Absorption or exhaustion at yesterday's VAH/VAL where an option OI wall also sits: trade the pattern."
     stop_rule = f"past the pattern's extreme, plus {STOP_BUFFER_ATR:g} ATR"
@@ -35,9 +35,9 @@ class APlusAuction(Strategy):
             return none(f.get("note") or "no tape yet")
         if not b.get("ready"):
             return none(b.get("note") or "no day bias yet")
-        events = fresh(ctx, "absorption") + fresh(ctx, "exhaustion")
+        events = confirmed(ctx, "absorption") + fresh(ctx, "exhaustion")
         if not events:
-            return none("no absorption or exhaustion on the last bars")
+            return none("no confirmed absorption or exhaustion on the last bars")
         levels = b.get("levels") or {}
         for event in reversed(events):
             edge = _at(event["price"], levels, ("vah", "val"))

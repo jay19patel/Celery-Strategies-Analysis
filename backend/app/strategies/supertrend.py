@@ -31,7 +31,6 @@ class SupertrendParams(Params):
 
 class SupertrendTrend(Strategy):
     name = "supertrend"
-    default_on = True
     label = "Supertrend 15m"
     summary = f"A Supertrend({PERIOD}, {MULTIPLIER:g}) flip on 15m, with price on the same side of the {TREND_EMA} EMA."
     stop_rule = "on the Supertrend line"

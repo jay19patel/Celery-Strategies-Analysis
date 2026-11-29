@@ -1,0 +1,13 @@
+# Local development, merged into docker-compose.yml by `docker compose` on its own (a server that
+# should not reload runs `docker compose -f docker-compose.yml up -d`). The code is mounted and uvicorn
+# restarts the engine when a file changes: no rebuild. A new dependency in pyproject.toml still needs
+# `make docker`.
+services:
+  backend:
+    volumes:
+      - ./backend/app:/app/app
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"  # file events do not cross a Docker Desktop bind mount reliably
+    # The Dockerfile's command without `--workers` (a reloader runs its one worker itself).
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/app",
+              "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "15", "--no-access-log"]

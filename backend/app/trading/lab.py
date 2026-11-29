@@ -2,22 +2,26 @@
 
 The account holds one automatic position per underlying: when two strategies fire, the better
 trade takes the slot and the other is never measured, and a day bias, the heat cap or an earlier
-stop refuse more. The lab trades every signal, one open trade per strategy and underlying, with
-nothing at stake: no broker, no cash, no gate but the strategy's own. The exits are the account's:
+stop refuse more. The lab trades every signal, one open trade per strategy and underlying, with no
+broker and no gate but the strategy's own: a position another strategy holds blocks nothing. Each
+strategy trades its own paper account, the starting balance of the Settings paper account, sized as
+the paper broker sizes (`risk_per_trade_pct` of that account's equity, fees in, margin held). The
+exits are the account's:
 
     perp      the strategy's stop and target on the mark, the guard's trail (`Strategy.trails`), its
               time limit; fees both ways, the spread and funding come off the result (`cost_pct`)
     options   one lot priced where the plan fills; a defined-risk credit held to settlement, a debit
               taking profit at `DEBIT_TAKE_PROFIT_PCT`, everything else settled at expiry on the index
 
-Results are in R, each strategy's own risk, so every kind compares with every other; `risk_cash`
-turns R into money on an account the size of the paper one at the Settings risk per trade. Two
-strategies holding one underlying at once are an overlap, counted pair by pair, with which was
-right when they pointed opposite ways.
+Results are in money on that account, and in R, each strategy's own risk, so every kind compares
+with every other: `risk_cash` is what 1R was in money on the size the account took (none when it
+could not afford one contract: the R still counts). Two strategies holding one underlying at once
+are an overlap, counted pair by pair, with which was right when they pointed opposite ways.
 """
 
 from __future__ import annotations
 
+import math
 import time
 from collections import defaultdict
 from typing import Any
@@ -37,6 +41,7 @@ from app.trading.risk import direction
 
 OPTION_MATCH_SECONDS = 120  # the account's structure opened in the same cycle as the lab's trade
 TRADES_SHOWN = 1000  # newest first; the page pages through them
+TOO_SMALL = "its account cannot afford one contract at this risk: measured in R only"
 
 
 def trade_id(strategy: str, symbol: str, bar_time: int) -> str:
@@ -49,9 +54,14 @@ class Lab:
         self.trading = trading
         self.settings: Any = settings  # () -> Settings
 
-    def _risk_cash(self) -> float:
+    def account(self, strategy: str) -> tuple[float, float]:
+        """The strategy's own paper account: its equity (the starting balance plus what its closed
+        trades made) and what is free of the margin its open trades hold."""
         s: Settings = self.settings()
-        return s.paper_starting_balance * s.risk_per_trade_pct / 100
+        with session() as db:
+            rows = db.exec(select(LabTrade.status, LabTrade.r, LabTrade.risk_cash, LabTrade.margin).where(LabTrade.strategy == strategy)).all()
+        equity = max(0.0, s.paper_starting_balance + sum(r * cash for status, r, cash, _ in rows if status == "closed" and r is not None))
+        return equity, max(0.0, equity - sum(margin for status, _, _, margin in rows if status == "open"))
 
     @staticmethod
     def _busy(strategy: str, underlying: str) -> bool:
@@ -62,7 +72,10 @@ class Lab:
 
     # -- entries ---------------------------------------------------------------------------------
 
-    def perp(self, strategy: Strategy, symbol: str, underlying: str, bar_time: int, d: Decision, cost_pct: float) -> None:
+    def perp(
+        self, strategy: Strategy, symbol: str, underlying: str, bar_time: int, d: Decision, cost_pct: float,
+        contract_value: float, fee_rate: float,
+    ) -> None:
         """A perpetual signal, traded unless this strategy already holds one here. It enters where the
         account would — the ask for a long, the bid for a short, now — not at the close it decided on;
         a market already past the stop or the target is no longer the trade it planned."""
@@ -73,6 +86,8 @@ class Lab:
         if not (d.stop < entry < d.target if d.side == "buy" else d.target < entry < d.stop):
             return
         tid = trade_id(strategy.name, symbol, bar_time)
+        leverage = self.settings().paper_leverage
+        qty = self.trading.perp_size(*self.account(strategy.name), entry, d.stop, contract_value, fee_rate, leverage)
         with session() as db:
             if db.get(LabTrade, tid) is not None:
                 return
@@ -81,7 +96,8 @@ class Lab:
                 id=tid, strategy=strategy.name, family="perp", underlying=underlying, symbol=symbol,
                 direction=1 if d.side == "buy" else -1, opened_at=now, entry=entry, stop=d.stop, initial_stop=d.stop,
                 target=d.target, peak=entry, cost_pct=cost_pct, trails=strategy.trails,
-                until=now + strategy.max_hold_hours * 3600, risk_cash=self._risk_cash(),
+                until=now + strategy.max_hold_hours * 3600, qty=qty, margin=qty * contract_value * entry / leverage,
+                risk_cash=qty * contract_value * abs(entry - d.stop), note="" if qty else TOO_SMALL,
             ))
             db.commit()
 
@@ -94,19 +110,22 @@ class Lab:
                 db.add(row)
                 db.commit()
 
-    def option(self, plan: Plan, assessment: dict[str, Any], note: str = "") -> None:
-        """An option structure that passed its strategy's score and checks, as one lot."""
+    def option(self, plan: Plan, assessment: dict[str, Any], lots: int, note: str = "") -> None:
+        """An option structure that passed its strategy's score and checks, as `lots` (what the
+        strategy's own account risks on it), capped by the margin that account has free."""
         if self._busy(plan.strategy, plan.underlying):
             return
         a = assessment["analysis"]
+        unit = unit_risk(assessment)
+        lots = min(lots, math.floor(self.account(plan.strategy)[1] / unit)) if unit > 0 else 0
         net_delta = sum((1 if leg.side == "buy" else -1) * leg.ratio * (leg.delta or 0.0) for leg in plan.legs)
         now = time.time()
         with session() as db:
             db.add(LabTrade(
                 id=f"{plan.strategy}:{plan.underlying}:{int(now)}", strategy=plan.strategy, family="options",
-                underlying=plan.underlying, opened_at=now, note=note[:300], risk_cash=self._risk_cash(),
-                direction=direction(net_delta),
-                expiry=plan.expiry, worst_case=unit_risk(assessment), fees=a["round_trip_fees"],
+                underlying=plan.underlying, opened_at=now, note=(note if lots else f"{note} — {TOO_SMALL}".removeprefix(" — "))[:300],
+                qty=lots, margin=lots * unit, risk_cash=lots * unit, direction=direction(net_delta),
+                expiry=plan.expiry, worst_case=unit, fees=a["round_trip_fees"],
                 settle=a["net_premium"] > 0 and a["max_loss"] is not None,
                 legs=[{"symbol": leg.symbol, "kind": leg.kind, "strike": leg.strike, "side": leg.side, "size": leg.ratio,
                        "price": leg.price, "contract_value": leg.contract_value} for leg in plan.legs],
@@ -191,8 +210,9 @@ class Lab:
     # -- the record ------------------------------------------------------------------------------
 
     @staticmethod
-    def stats(days: float = 30) -> dict[str, Any]:
-        """Each strategy's record on every signal, what the account took of it, and the overlaps."""
+    def stats(start: float, days: float = 30) -> dict[str, Any]:
+        """Each strategy's record on every signal, on its own account of `start`, what the real
+        account took of it, and the overlaps."""
         since = time.time() - days * 86_400
         with session() as db:
             rows = db.exec(select(LabTrade).where(col(LabTrade.opened_at) >= since).order_by(col(LabTrade.opened_at))).all()
@@ -204,8 +224,8 @@ class Lab:
         by: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for t in trades:
             by[t["strategy"]].append(t)
-        strategies = [_record(name, ts, edge.measure([t["r"] for t in ts if t["r"] is not None])) for name, ts in by.items()]
-        strategies.sort(key=lambda x: x["total_r"], reverse=True)
+        strategies = [_record(name, ts, edge.measure([t["r"] for t in ts if t["r"] is not None]), start) for name, ts in by.items()]
+        strategies.sort(key=lambda x: x["pnl"], reverse=True)
         pairs = overlaps(trades)
         return {
             "days": days, "strategies": strategies, "pairs": pairs,
@@ -225,31 +245,32 @@ def _taken(row: LabTrade, requests: set[str], auto: list[Any]) -> bool:
 
 
 def _view(row: LabTrade, taken: bool) -> dict[str, Any]:
-    return row.model_dump(exclude={"legs", "trails", "cost_pct", "peak"}) | {
+    return row.model_dump(exclude={"legs", "trails", "cost_pct", "peak", "margin"}) | {
         "taken": taken, "pnl": None if row.r is None else round(row.r * row.risk_cash, 2),
     }
 
 
-def _record(name: str, ts: list[dict[str, Any]], measured: dict[str, Any]) -> dict[str, Any]:
+def _record(name: str, ts: list[dict[str, Any]], measured: dict[str, Any], start: float) -> dict[str, Any]:
     done = sorted((t for t in ts if t["r"] is not None), key=lambda t: t["closed_at"])
     rs = [t["r"] for t in done]
     wins, losses = [r for r in rs if r > 0], [r for r in rs if r <= 0]
-    run = peak = deepest = 0.0
-    curve = []  # the cumulative R as each trade closed
+    equity = peak = start
+    deepest = 0.0
+    curve = []  # the account's equity as each trade closed
     for t in done:
-        run += t["r"]
-        peak = max(peak, run)
-        deepest = max(deepest, peak - run)
-        curve.append([t["closed_at"], round(run, 3)])
+        equity += t["pnl"]
+        peak = max(peak, equity)
+        deepest = max(deepest, 100 * (peak - equity) / peak)
+        curve.append([t["closed_at"], round(equity, 2)])
     taken = [t for t in done if t["taken"]]
     skipped = [t for t in done if not t["taken"]]
     return {
         "strategy": name, "family": ts[0]["family"], "trades": len(done), "open": len(ts) - len(done),
         "wins": len(wins), "win_rate": round(100 * len(wins) / len(done), 1) if done else None,
         "avg_r": round(sum(rs) / len(rs), 3) if rs else None, "total_r": round(sum(rs), 3),
-        "pnl": round(sum(t["pnl"] or 0.0 for t in done), 2),
+        "start": start, "equity": round(equity, 2), "pnl": round(equity - start, 2), "return_pct": round(100 * (equity - start) / start, 2),
         "profit_factor": round(sum(wins) / -sum(losses), 2) if losses and sum(losses) < 0 else None,
-        "max_drawdown_r": round(deepest, 3), "best_r": max(rs, default=None), "worst_r": min(rs, default=None),
+        "max_drawdown_pct": round(deepest, 2), "best_r": max(rs, default=None), "worst_r": min(rs, default=None),
         "taken": len(taken), "taken_r": round(sum(t["r"] for t in taken), 3),
         "skipped": len(skipped), "skipped_r": round(sum(t["r"] for t in skipped), 3),
         "verdict": measured["verdict"], "ci_low_r": measured["ci_low_r"], "ci_high_r": measured["ci_high_r"],

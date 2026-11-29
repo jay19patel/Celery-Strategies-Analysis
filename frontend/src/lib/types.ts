@@ -753,6 +753,19 @@ export interface KeyLevel {
   single_print: number;
 }
 
+/** A held high-volume node waiting on, or just given, its close through the heavy delta line (`analysis/hidden`). */
+export interface HiddenSetup {
+  side: "buy" | "sell";
+  zone: [number, number];
+  line: number;
+  /** the low of the selling (the high of the buying): where the stop goes */
+  extreme: number;
+  heavy: number;
+  bars: number;
+  state: "armed" | "triggered";
+  detail: string;
+}
+
 export interface TrendlineItem {
   id: string;
   kind: "support" | "resistance";
@@ -860,6 +873,7 @@ export interface MarketStructure {
     below?: NearbyLevelItem[];
     key_levels?: KeyLevel[];
   };
+  hidden?: HiddenSetup[];
   smc?: {
     bias?: string;
     swing_high?: number | null;
@@ -1069,9 +1083,14 @@ export interface LabStrategy {
   win_rate: number | null;
   avg_r: number | null;
   total_r: number;
+  /** its own paper account: the starting balance, what it is worth now, the profit and its % */
+  start: number;
+  equity: number;
   pnl: number;
+  return_pct: number;
   profit_factor: number | null;
-  max_drawdown_r: number;
+  /** the deepest fall from the account's peak, % */
+  max_drawdown_pct: number;
   best_r: number | null;
   worst_r: number | null;
   taken: number;
@@ -1081,7 +1100,7 @@ export interface LabStrategy {
   verdict: EdgeVerdict;
   ci_low_r: number | null;
   ci_high_r: number | null;
-  /** [closed_at, cumulative R] as each trade closed */
+  /** [closed_at, the account's equity] as each trade closed */
   curve: [number, number][];
 }
 
@@ -1112,6 +1131,7 @@ export interface LabTradeRow {
   note: string;
   exit_reason: string;
   r: number | null;
+  qty: number;
   pnl: number | null;
   taken: boolean;
 }

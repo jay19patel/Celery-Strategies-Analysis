@@ -103,7 +103,9 @@ class StrategyRunner:
                 self._readout(name, symbol, bar_time, None, f"error: {type(exc).__name__}: {exc}")
                 self._log(strategy, symbol, bar_time, Decision(None, str(exc)[:500]), "error")
                 continue
-            self.lab.perp(strategy, symbol, underlying, bar_time, decision, ctx.cost_pct)
+            if decision.side:
+                self.lab.perp(strategy, symbol, underlying, bar_time, decision, ctx.cost_pct,
+                              await self.trading.desk.contract_value(symbol), self.trading.desk.cached_fee(symbol).taker)
             if decision.side and name in stopped:
                 self._readout(name, symbol, bar_time, decision, f"{decision.reason} — not taken: stopped out on {symbol} earlier today")
                 continue

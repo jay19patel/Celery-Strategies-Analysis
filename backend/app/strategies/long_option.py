@@ -35,7 +35,6 @@ class LongOption(OptionStrategy):
     view, premium, risk = "directional", "debit", "defined"
     summary = "Buy a call in an uptrend or a put in a downtrend when implied volatility is below realised."
     required_checks = BUYER_CHECKS
-    default_on = True
     Params = LongOptionParams
 
     def score(self, regime: dict[str, Any]) -> tuple[int, list[str]]:

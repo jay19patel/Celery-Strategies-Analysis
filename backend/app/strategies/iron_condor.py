@@ -17,7 +17,6 @@ class IronCondor(OptionStrategy):
     label = "Iron Condor"
     view, premium, risk = "neutral", "credit", "defined"
     summary = "Sell an OTM call and put, buy further wings. Profits while price stays between the short strikes."
-    default_on = True
     Params = ShortDeltaWings
 
     def pick(self, quotes: list[OptionQuote], spot: float) -> Picked:

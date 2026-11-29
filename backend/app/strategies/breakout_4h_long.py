@@ -45,7 +45,6 @@ class Breakout4hLong(Strategy):
     target_rule = "reward_r x the stop distance"
     interval = "4h"
     lookback = 600
-    default_on = True
     trails = False
     Params = BreakoutParams
 

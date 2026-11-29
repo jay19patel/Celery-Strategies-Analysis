@@ -44,6 +44,21 @@ def trade(ctx: Context, side: int, stop: float, target: float, why: str, min_rr:
     return Decision("buy" if side > 0 else "sell", f"{why} ({rr:.2f}:1 after costs)", entry, round(stop, 6), round(target, 6))
 
 
+def confirmed(ctx: Context, kind: str) -> list[dict[str, Any]]:
+    """Events of the bar before the last that the last bar then confirmed: it closed past the event bar's
+    close the event's way, on delta that way. An absorption is not a turn by itself — the aggressors give
+    up first, then the other side takes over — and taking it on its own bar picks the top or the bottom."""
+    c, series = ctx.candles, (ctx.flow or {}).get("series") or []
+    if len(c) < 2 or not series or series[-1]["time"] != c[-1].time:
+        return []
+    out = []
+    for e in (ctx.flow or {}).get("events") or []:
+        side = 1 if e["side"] == "bullish" else -1
+        if e["kind"] == kind and e["time"] == c[-2].time and side * (c[-1].close - c[-2].close) > 0 and side * series[-1]["delta"] > 0:
+            out.append(e)
+    return out
+
+
 def fresh(ctx: Context, kind: str) -> list[dict[str, Any]]:
     """Events of the last `FRESH_BARS` closed bars — none from the bar forming after the one decided
     on: the trade enters at that bar's close, and a backtest of it could not see them."""

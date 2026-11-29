@@ -44,7 +44,6 @@ class Trend4hShort(Strategy):
     target_rule = "reward_r x the stop distance"
     interval = "4h"
     lookback = 600
-    default_on = True
     trails = False  # backtested 2019-2026: the 1R trail gave back most of its edge
     Params = TrendParams
 

@@ -3,14 +3,13 @@ absorbed right there — the passive side won. Long (or the mirror, short)."""
 
 from __future__ import annotations
 
-from app.strategies._auction import NEAR_PCT, AuctionParams, fresh, stop_buffer, trade
+from app.strategies._auction import NEAR_PCT, AuctionParams, confirmed, stop_buffer, trade
 from app.strategies.base import Context, Decision, Strategy, bracket, next_level, none
 
 
 class SweepAbsorption(Strategy):
     name = "sweep_absorption"
-    default_on = True
-    version = 2  # v2: a stop inside the costs is refused
+    version = 3  # v3: the absorption is taken on the bar after it, once that bar confirmed it (v2: a stop inside the costs is refused)
     label = "Sweep + absorption"
     summary = "A liquidity pool was swept and the tape shows the aggressors absorbed right there: trade the reversal."
     stop_rule = "past the sweep's extreme, plus 0.25 ATR"
@@ -24,9 +23,9 @@ class SweepAbsorption(Strategy):
     def decide(self, ctx: Context) -> Decision:
         if not (ctx.flow or {}).get("ready"):
             return none((ctx.flow or {}).get("note") or "no tape yet")
-        absorbed = fresh(ctx, "absorption")
+        absorbed = confirmed(ctx, "absorption")
         if not absorbed:
-            return none("no absorption on the last bars")
+            return none("no absorption confirmed by the last bar")
         sweeps = ((ctx.structure or {}).get("liquidity") or {}).get("sweeps") or []
         recent = [s for s in sweeps if s.get("bar_time", 0) >= ctx.candles[-1].time - 7_200]
         buffer = stop_buffer(ctx)

@@ -23,7 +23,7 @@ async def test_every_reading_is_built(desk: MarketDesk) -> None:
     pulse = await desk.pulse("BTC")
     assert "state" in pulse
     structure = await desk.structure("BTC")
-    assert structure["ready"] and {"liquidity", "zones", "profile", "flow", "nearby"} <= set(structure)
+    assert structure["ready"] and {"liquidity", "zones", "profile", "flow", "nearby", "hidden"} <= set(structure)
     assert structure["profile"]["source"] == "1m"  # the minute base is preferred when there is enough of it
     analysis = desk.analysis("BTC")
     assert analysis["options"]["day"]["atm_iv"] and analysis["price"] == 80_000.0

@@ -45,6 +45,7 @@ KIND_LABEL = {
     "pool": "resting stops",
     "zone": "unfilled zone",
     "poc": "most traded",
+    "tpo": "most time spent",
     "value": "value edge",
     "naked": "untouched POC",
     "reference": "prev period",
@@ -133,6 +134,8 @@ def collect(
         _add(out, p.get("value_low"), price, atr, kind="value", label=f"VAL {name}", evidence="70% value area edge")
         for at in p.get("lvn") or []:
             _add(out, at, price, atr, kind="lvn", label=f"LVN {name}", evidence="a volume trough: price moved fast through it")
+    # Its own kind: where the volume POC and the TPO POC are one price, two sources agree — the strongest POC there is.
+    _add(out, (prof.get("tpo") or {}).get("poc"), price, atr, kind="tpo", label="TPO POC today", evidence="the price most half-hours were spent at")
     for at in (prof.get("tpo") or {}).get("single_prints") or []:
         _add(out, at, price, atr, kind="single", label="Single print", evidence="one half-hour letter: price did not stay")
     # `price`, not `poc`: that is the key `profile.Profile.to_dict` actually emits for a naked

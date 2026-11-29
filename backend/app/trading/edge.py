@@ -26,6 +26,10 @@ stop is a price, and in that market prices jump past it.
 A drawdown from the broker's equity peak halves the risk at `DRAWDOWN_HALVE` and quarters it at
 `DRAWDOWN_DEEP`, until the losses are made back. It never stops entries outright: a broker that
 cannot trade cannot make anything back, and the daily loss limit is what halts a bad day.
+
+Losing days back to back cool the account off on their own (`streak_scale`): the session after a red
+day trades half the risk, after two a quarter, and after three it stays out for the day. Accounts
+are lost to the loss that follows a loss more often than to one large one.
 Pure: trades in, numbers out.
 """
 
@@ -34,10 +38,12 @@ from __future__ import annotations
 import itertools
 import math
 import random
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import date, timedelta
 from typing import Any
 
 MIN_TRADES = 30
+STREAK_SCALE = (1.0, 0.5, 0.25, 0.0)  # the risk after 0, 1, 2 and 3 red days in a row
 MIN_LOSSES = 5  # a record without this many losses has not measured its downside
 GIVE_UP_TRADES = 50
 KELLY_SHARE = 0.25
@@ -141,6 +147,21 @@ def vol_scale(daily_closes: Sequence[float]) -> tuple[float, str]:
     if rank >= 1 - VOL_HIGH_SHARE:
         return 0.5, f"30-day realised volatility {100 * now:.0f}% is in the top {100 * VOL_HIGH_SHARE:.0f}% of the year: half risk"
     return 1.0, ""
+
+
+def streak_scale(day_pnls: Mapping[str, float], today: str) -> tuple[float, str]:
+    """The risk after the days just before `today` (a trading day, "YYYY-MM-DD") closed red back to back.
+    A day with no closed trade, the day off after three included, ends the streak."""
+    run, day = 0, date.fromisoformat(today)
+    while run < len(STREAK_SCALE) - 1:
+        day -= timedelta(days=1)
+        if day_pnls.get(day.isoformat(), 0.0) >= 0:
+            break
+        run += 1
+    if not run:
+        return 1.0, ""
+    x = STREAK_SCALE[run]
+    return x, f"{run} losing day{'s' if run > 1 else ''} in a row: {'a day off' if not x else f'{x:g}x risk'}"
 
 
 def drawdown_scale(dd: float) -> tuple[float, str]:

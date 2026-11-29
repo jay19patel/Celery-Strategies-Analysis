@@ -6,11 +6,12 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
+from app.api.deps import EngineDep
 from app.trading.lab import Lab
 
 router = APIRouter(tags=["lab"])
 
 
 @router.get("/lab")
-def lab(days: float = Query(30, ge=1, le=90)) -> dict[str, Any]:
-    return Lab.stats(days)
+def lab(engine: EngineDep, days: float = Query(30, ge=1, le=90)) -> dict[str, Any]:
+    return Lab.stats(engine.settings().paper_starting_balance, days)

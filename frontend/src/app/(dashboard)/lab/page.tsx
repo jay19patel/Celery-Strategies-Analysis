@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/shared/page";
 import { Empty, LoadError, Loading, Notice } from "@/components/shared/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { usd } from "@/lib/format";
 import { useApi } from "@/lib/live";
 import type { LabResponse, StrategiesResponse } from "@/lib/types";
 
@@ -47,13 +48,13 @@ export default function LabPage() {
   const { data, error, isLoading } = useApi<LabResponse>(`/lab?days=${days}`, { refreshInterval: 30_000 });
   const { data: info } = useApi<StrategiesResponse>("/strategies");
   const label = (name: string) => info?.strategies.find((s) => s.name === name)?.label ?? name;
-  const ranked = [...(data?.strategies ?? [])].sort((a, b) => b.total_r - a.total_r);
+  const ranked = [...(data?.strategies ?? [])].sort((a, b) => b.pnl - a.pnl);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Strategy Lab"
-        description="Every signal each strategy gave, traded on its own at the same exits — whether the account took it or not. Nothing here touches the account."
+        description="Every signal each strategy gave, traded on its own paper account at the same exits — whether the real account took it or not. A position another strategy holds blocks nothing. Nothing here touches the account."
         actions={
           <Select value={days} onValueChange={setDays}>
             <SelectTrigger size="sm" className="text-xs" aria-label="Period">
@@ -84,11 +85,13 @@ export default function LabPage() {
           </div>
 
           <Notice>
-            <b>R</b> is a trade&apos;s result in multiples of the risk it took, after costs: +2R made twice what it risked, −1R lost what it risked.
-            It compares every strategy fairly. <b>$</b> is the same R on a paper-sized account at your risk per trade.
+            Every strategy trades its <b>own paper account</b> of {usd(ranked[0]?.start)}, sized like the paper broker: your risk per trade on
+            that account&apos;s equity, fees in, margin held. <b>$</b> is what that account made. <b>R</b> is a trade&apos;s result in
+            multiples of the risk it took, after costs (+2R made twice what it risked), so it compares every kind of strategy fairly.
+            A signal its account cannot afford one contract of counts in R only.
           </Notice>
 
-          <Section title="Who made money" description="Total R per strategy on every signal it gave, best first.">
+          <Section title="Who made money" description="Profit per strategy on its own account, on every signal it gave, best first.">
             <Leaderboard strategies={ranked} label={label} />
           </Section>
 
@@ -96,7 +99,7 @@ export default function LabPage() {
             <div className="space-y-1">
               <h2 className="text-sm font-semibold">Each strategy</h2>
               <p className="text-xs text-muted-foreground">
-                The line is its running total, trade by trade. A verdict needs about 30 closed trades. The bar at the bottom splits its trades
+                The line is its account, trade by trade. A verdict needs about 30 closed trades. The bar at the bottom splits its trades
                 into the ones the account also took and the ones only the lab traded — if &quot;only lab&quot; earns more, it is losing its best trades to the slot.
               </p>
             </div>

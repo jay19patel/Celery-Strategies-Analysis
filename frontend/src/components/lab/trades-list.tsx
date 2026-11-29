@@ -8,7 +8,7 @@ import { Empty } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ago, dateTime, pnlClass, signed } from "@/lib/format";
+import { ago, dateTime, num, pnlClass, signed } from "@/lib/format";
 import type { LabTradeRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +74,7 @@ export function TradesList({ trades, label }: { trades: LabTradeRow[]; label: (n
                   <TableHead>Strategy</TableHead>
                   <TableHead>Coin</TableHead>
                   <TableHead>Way</TableHead>
+                  <TableHead>Size</TableHead>
                   <TableHead>Result</TableHead>
                   <TableHead>$</TableHead>
                   <TableHead>Exit</TableHead>
@@ -87,6 +88,7 @@ export function TradesList({ trades, label }: { trades: LabTradeRow[]; label: (n
                     <TableCell className="font-medium">{label(t.strategy)}</TableCell>
                     <TableCell className="num font-semibold">{t.underlying}</TableCell>
                     <TableCell><Badge variant={DIRECTION[t.direction].tone}>{DIRECTION[t.direction].text}</Badge></TableCell>
+                    <TableCell className="num text-muted-foreground">{t.qty ? num(t.qty, 0) : "—"}</TableCell>
                     <TableCell>{t.status === "open" ? <Badge variant="primary">open</Badge> : <R v={t.r} />}</TableCell>
                     <TableCell className={cn("num", pnlClass(t.pnl))}>{t.pnl === null ? "—" : signed(t.pnl)}</TableCell>
                     <TableCell className="min-w-36 whitespace-normal text-muted-foreground">{t.exit_reason || "—"}</TableCell>

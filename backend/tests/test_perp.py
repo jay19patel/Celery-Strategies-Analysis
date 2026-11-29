@@ -240,7 +240,7 @@ async def test_a_lab_only_strategy_trades_nowhere_and_leaves_the_slot_to_one_tha
     [held] = perp.trading.structures("open")
     assert held["strategy"] == "trades"
     assert "lab only" in runner.latest[("lab_only", "BTCUSD")]["reason"]
-    assert {t["strategy"] for t in Lab.stats()["trades"]} == {"lab_only", "trades"}  # both still measured
+    assert {t["strategy"] for t in Lab.stats(1000.0)["trades"]} == {"lab_only", "trades"}  # both still measured
 
 
 async def test_a_strategy_switched_off_for_a_symbol_is_not_evaluated_there(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -491,7 +491,7 @@ async def test_the_lab_trades_every_signal_the_account_took_lost_the_slot_or_ref
     s = use(monkeypatch, perp, slow, best)
     runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
     await runner._symbol("BTC", s)
-    rows = {t["strategy"]: t for t in Lab.stats()["trades"]}
+    rows = {t["strategy"]: t for t in Lab.stats(1000.0)["trades"]}
     assert set(rows) == {"slow", "best"} and all(t["status"] == "open" for t in rows.values())
     assert rows["best"]["taken"] and not rows["slow"]["taken"]
     assert "better trade" in rows["slow"]["note"]

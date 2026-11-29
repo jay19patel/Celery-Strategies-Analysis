@@ -24,6 +24,7 @@ from app.analysis import bias as bias_mod
 from app.analysis import (
     fibonacci,
     flow,
+    hidden,
     liquidity,
     nearby,
     orderflow,
@@ -267,12 +268,7 @@ class MarketDesk:
         latest_time = self.feed.latest_bar_time(symbol, "15m")
         hit = self._cache.get(("structure", symbol))
         if hit and hit[0] == latest_time and latest_time > 0:
-            view = hit[1]
-            price = self.feed.spot(underlying) or view["price"]
-            return view | {"nearby": nearby.read(
-                price, view["atr"], view["liquidity"], view["zones"], view["profile"],
-                self.summary(underlying), view.get("fibonacci"), (await self.flow(underlying)).get("profile"),
-            )}
+            return await self._live(underlying, hit[1])
         rows = await self._rows(symbol, STRUCTURE_BARS)
         if not rows:
             return {"ready": False, "symbol": symbol, "note": "no stored bars yet — the bar collector fills them within minutes"}
@@ -297,12 +293,18 @@ class MarketDesk:
                 "fibonacci": fibonacci.read(bars).to_dict(),
             }
 
-        view = await self._cached("structure", symbol, rows, build)
+        return await self._live(underlying, await self._cached("structure", symbol, rows, build))
+
+    async def _live(self, underlying: str, view: dict[str, Any]) -> dict[str, Any]:
+        """What moves between bars on top of the cached structure: the merged levels (the option walls
+        move every few seconds) and the tape's setups at the volume nodes."""
         price = self.feed.spot(underlying) or view["price"]
-        return view | {"nearby": nearby.read(
-            price, view["atr"], view["liquidity"], view["zones"], view["profile"],
-            self.summary(underlying), view.get("fibonacci"), (await self.flow(underlying)).get("profile"),
-        )}
+        tape = await self.flow(underlying)
+        return view | {
+            "nearby": nearby.read(price, view["atr"], view["liquidity"], view["zones"], view["profile"],
+                                  self.summary(underlying), view.get("fibonacci"), tape.get("profile")),
+            "hidden": hidden.read(view["profile"], tape.get("footprint") or []),
+        }
 
     async def trendlines(self, underlying: str, interval: str = "15m", limit: int = 500) -> dict[str, Any]:
         """Trendlines and multi-swing horizontal levels for the given timeframe (15m, 1h, 1d)."""

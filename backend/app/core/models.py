@@ -252,7 +252,9 @@ class LabTrade(SQLModel, table=True):
     exit_reason: str = ""
     r: float | None = None  # the result in multiples of the risk, after costs
     pnl_pct: float | None = None  # perp: % of notional; options: % of the worst case
-    risk_cash: float = 0.0  # what 1R is on the lab's own capital at the risk per trade
+    qty: float = 0.0  # perp: contracts; options: lots — what the strategy's own account took
+    margin: float = 0.0  # what the open trade holds of that account (a perp's margin, an option's worst case)
+    risk_cash: float = 0.0  # what 1R is in money on that size: pnl = r x risk_cash
     # perp
     symbol: str = ""
     entry: float | None = None

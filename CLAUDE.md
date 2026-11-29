@@ -55,7 +55,7 @@ Delta REST (chain every 30s, bars 5m) ─┴─► MarketFeed ─► Desk (chain
   and option premium by kind and side. `options.py` — quotes and chain arithmetic (ATM IV, skew,
   put/call, max pain, walls, implied move).
 - `app/analysis/` — `flow.py` (delta, CVD, imbalances, absorption, exhaustion, delta profile from the
-  tape), `bias.py` (the day's bias and style, every point with its reason), `service.py`
+  tape), `hidden.py` (a volume node held under heavy delta: the hidden buyer/seller), `bias.py` (the day's bias and style, every point with its reason), `service.py`
   (`MarketDesk`: every reading, cached, and the jobs that record the options minute and the bias).
 - `app/options/` — pure, no clock beyond what is passed, no network:
   `pricing.py` (payoff, exact max profit/loss and breakevens from the strike knots, POP and expected
@@ -76,8 +76,10 @@ Delta REST (chain every 30s, bars 5m) ─┴─► MarketFeed ─► Desk (chain
   strategies' decision cycle. `runner.py` — the perpetual strategies. `risk.py` — the trading day,
   halts, the kill switch, reconciliation blocks and the portfolio rules. `reconcile.py` — Delta's
   positions against the desk. `edge.py` — each strategy's measured edge in R and the size it earns.
-  `lab.py` — the strategy lab: every signal of every strategy traded on its own (no broker, no
-  account), at the account's exits, so strategies are compared on all they said; the Strategy Lab page.
+  `lab.py` — the strategy lab: every signal of every strategy traded on its own (no broker; a
+  position another strategy holds blocks nothing), each strategy on its own paper account of
+  `paper_starting_balance`, sized like the paper broker, at the account's exits, so strategies are
+  compared on all they said; the Strategy Lab page.
 - `app/brokers/` — a broker executes one leg (IOC limit) and reports its account; structures are the
   trading service's, recorded the same way for both brokers.
 - `app/ai/llm.py` — LiteLLM: any provider by model id, primary then fallbacks in order.
@@ -138,6 +140,8 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
     in its record — a quarter Kelly on the low end of the range (1-2x); and on Delta live anything
     not yet proven on paper gets nothing.
     The underlying's 30-day realised volatility in the top 20% of its year halves the risk.
+    Losing days back to back cool it off (`edge.streak_scale`): the session after a red day trades half
+    the risk, after two a quarter, after three none; a day with no closed trade ends the count.
     A drawdown of 10% from the broker's equity peak halves the risk, 20% quarters it, and
     `max_drawdown_pct` (25%) stops every entry and closes every position until resumed by hand.
 16. **Bars are fitted to the mark.** A stored traded bar never leaves its mark-price bar's range by
@@ -161,7 +165,7 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
 
 One file in `backend/app/strategies/` — nothing else. Follow `docs/ADDING_A_STRATEGY.md` (or the
 `add-strategy` project skill): copy `_template.py`, put its numbers in `Params`, test that it fires
-and refuses, backtest it, `make check`. It starts off and on paper. Delete the file to remove it.
+and refuses, backtest it, `make check`. It starts on, on paper (set `default_on = False` to hold it back). Delete the file to remove it.
 
 ### Broker
 
@@ -187,6 +191,7 @@ invalidates in `lib/live.tsx`.
 
 ```bash
 make dev                   # backend :8000 + dashboard :3000, hot reload (dev-backend / dev-frontend alone)
+make demo-lab              # sample trades on the Strategy Lab page (demo-lab-clear removes them)
 make docker                # backend only, in Docker (docker-compose.yml); data in the tradebuddy-data volume
 make install               # .venv with the backend, npm install for the dashboard
 make check                 # ruff, eslint, tsc, pytest

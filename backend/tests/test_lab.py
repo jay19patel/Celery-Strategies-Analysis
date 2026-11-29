@@ -1,5 +1,5 @@
-"""The strategy lab: each signal traded on its own at the account's exits, measured in R, and the
-overlaps between strategies counted with which side was right."""
+"""The strategy lab: each signal traded on its own at the account's exits, on the strategy's own paper
+account, measured in money and in R, and the overlaps between strategies counted with which side was right."""
 
 from __future__ import annotations
 
@@ -16,15 +16,19 @@ from app.options.strategies import Plan, PlanLeg
 from app.settings import Settings
 from app.strategies.base import Decision
 from app.trading.lab import Lab
+from app.trading.service import TradingService
 
 
 class Market:
-    """The trading service's read side, as the lab uses it: a book per symbol and a spot."""
+    """The trading service's read side, as the lab uses it: a book per symbol, a spot and the real sizing rule."""
+
+    perp_size = TradingService.perp_size
 
     def __init__(self) -> None:
         self.books: dict[str, tuple[float | None, float | None, float]] = {}
         self.feed = SimpleNamespace(spot=lambda underlying: self.spot)
         self.spot: float | None = None
+        self.settings = lambda: Settings(risk_per_trade_pct=2.0, paper_starting_balance=1000.0)
 
     def book(self, symbol: str) -> tuple[float | None, float | None, float] | None:
         return self.books.get(symbol)
@@ -37,7 +41,12 @@ def strategy(name: str, trails: bool = True, hours: float = 24.0) -> Any:
 @pytest.fixture
 def lab() -> tuple[Lab, Market]:
     market = Market()
-    return Lab(market, lambda: Settings(risk_per_trade_pct=2.0, paper_starting_balance=1000.0)), market
+    return Lab(market, market.settings), market
+
+
+def perp(lb: Lab, name: str, bar: int, entry: float = 100.0, stop: float = 99.0, target: float = 102.0, symbol: str = "BTCUSD", cost_pct: float = 0.0) -> None:
+    """One contract is worth 1 (so 1% below the entry is 1 in money) and the fees are nil."""
+    lb.perp(strategy(name, trails=False), symbol, symbol[:3], bar, Decision("buy", "x", entry=entry, stop=stop, target=target), cost_pct, 1.0, 0.0)
 
 
 def rows() -> dict[str, LabTrade]:
@@ -47,7 +56,7 @@ def rows() -> dict[str, LabTrade]:
 
 async def test_a_long_reaching_its_target_earns_its_reward_less_the_costs_in_r_and_money(lab: tuple[Lab, Market]) -> None:
     lb, m = lab
-    lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.1)
+    perp(lb, "a", 1, cost_pct=0.1)
     m.books["BTCUSD"] = (None, None, 101.0)
     await lb.check()
     assert rows()["a"].status == "open"
@@ -56,25 +65,25 @@ async def test_a_long_reaching_its_target_earns_its_reward_less_the_costs_in_r_a
     t = rows()["a"]
     assert t.status == "closed" and t.exit_reason == "target"
     assert t.r == pytest.approx((2.0 - 0.1) / 1.0)  # 2% move less 0.1% costs, on a 1% risk
-    assert Lab.stats()["strategies"][0]["pnl"] == pytest.approx(t.r * 20.0)  # 1R = 2% of 1,000
+    assert Lab.stats(1000.0)["strategies"][0]["pnl"] == pytest.approx(t.r * 20.0)  # 1R = 2% of 1,000
 
 
 def test_a_signal_enters_at_the_touch_now_and_not_at_a_market_already_past_its_levels(lab: tuple[Lab, Market]) -> None:
     lb, m = lab
     m.books["BTCUSD"] = (100.3, 100.5, 100.4)
-    lb.perp(strategy("long"), "BTCUSD", "BTC", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.1)
-    lb.perp(strategy("short"), "BTCUSD", "BTC", 1, Decision("sell", "x", entry=100.0, stop=101.0, target=98.0), cost_pct=0.1)
+    lb.perp(strategy("long"), "BTCUSD", "BTC", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.1, contract_value=1.0, fee_rate=0.0)
+    lb.perp(strategy("short"), "BTCUSD", "BTC", 1, Decision("sell", "x", entry=100.0, stop=101.0, target=98.0), cost_pct=0.1, contract_value=1.0, fee_rate=0.0)
     assert rows()["long"].entry == 100.5 and rows()["short"].entry == 100.3
     m.books["BTCUSD"] = (102.1, 102.2, 102.15)
-    lb.perp(strategy("late"), "BTCUSD", "BTC", 2, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.1)
+    lb.perp(strategy("late"), "BTCUSD", "BTC", 2, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.1, contract_value=1.0, fee_rate=0.0)
     assert "late" not in rows()
 
 
 async def test_a_short_stopped_loses_a_bit_more_than_1r_and_a_strategy_holds_one_trade_at_a_time(lab: tuple[Lab, Market]) -> None:
     lb, m = lab
-    lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 1, Decision("sell", "x", entry=100.0, stop=101.0, target=97.0), cost_pct=0.1)
-    lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 2, Decision("sell", "x", entry=100.0, stop=101.0, target=97.0), cost_pct=0.1)
-    assert len(Lab.stats()["trades"]) == 1  # the second signal while the first is open is not a second trade
+    lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 1, Decision("sell", "x", entry=100.0, stop=101.0, target=97.0), cost_pct=0.1, contract_value=1.0, fee_rate=0.0)
+    lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 2, Decision("sell", "x", entry=100.0, stop=101.0, target=97.0), cost_pct=0.1, contract_value=1.0, fee_rate=0.0)
+    assert len(Lab.stats(1000.0)["trades"]) == 1  # the second signal while the first is open is not a second trade
     m.books["BTCUSD"] = (None, None, 101.0)
     await lb.check()
     t = rows()["a"]
@@ -83,8 +92,8 @@ async def test_a_short_stopped_loses_a_bit_more_than_1r_and_a_strategy_holds_one
 
 async def test_the_lab_trails_like_the_guard_and_respects_the_time_limit(lab: tuple[Lab, Market]) -> None:
     lb, m = lab
-    lb.perp(strategy("trail"), "BTCUSD", "BTC", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=110.0), cost_pct=0.0)
-    lb.perp(strategy("slow", trails=False, hours=0.0), "ETHUSD", "ETH", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=110.0), cost_pct=0.0)
+    lb.perp(strategy("trail"), "BTCUSD", "BTC", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=110.0), cost_pct=0.0, contract_value=1.0, fee_rate=0.0)
+    lb.perp(strategy("slow", trails=False, hours=0.0), "ETHUSD", "ETH", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=110.0), cost_pct=0.0, contract_value=1.0, fee_rate=0.0)
     m.books["BTCUSD"] = (None, None, 103.0)  # +3R: the stop follows 1R behind
     m.books["ETHUSD"] = (None, None, 100.5)
     await lb.check()
@@ -112,7 +121,7 @@ def assessment(net: float, max_loss: float | None, fees: float = 0.0) -> dict[st
 async def test_a_bought_option_takes_profit_when_it_has_doubled(lab: tuple[Lab, Market]) -> None:
     lb, m = lab
     plan = option_plan("long_option", [("call", 81_000.0, "buy", 500.0, 0.35)], time.time() + 86_400)
-    lb.option(plan, assessment(-0.5, 0.5))
+    lb.option(plan, assessment(-0.5, 0.5), lots=40)
     t = rows()["long_option"]
     assert t.direction == 1 and t.worst_case == pytest.approx(0.5)
     m.books["C-BTC-81000"] = (900.0, 950.0, 920.0)  # the bid: +0.4 on a 0.5 debit, not yet doubled
@@ -128,7 +137,7 @@ async def test_a_defined_risk_credit_is_held_to_settlement_and_settled_on_the_in
     lb, m = lab
     expiry = time.time() + 1
     plan = option_plan("bull_put_spread", [("put", 78_000.0, "buy", 100.0, -0.08), ("put", 79_000.0, "sell", 300.0, -0.18)], expiry)
-    lb.option(plan, assessment(0.2, 0.8), note="no room")
+    lb.option(plan, assessment(0.2, 0.8), lots=10, note="no room")
     t = rows()["bull_put_spread"]
     assert t.settle and t.direction == 1 and t.note == "no room"  # short a put spread: long the underlying
     m.books = {"P-BTC-78000": (1.0, 1.0, 1.0), "P-BTC-79000": (5_000.0, 5_000.0, 5_000.0)}  # a bad mark changes nothing
@@ -160,14 +169,61 @@ def test_overlaps_count_opposite_calls_and_which_side_was_right() -> None:
     assert p["a_won"] == 1 and p["b_won"] == 1 and p["a_r"] == pytest.approx(1.0) and p["b_r"] == pytest.approx(0.5)
 
 
-async def test_each_strategy_carries_its_cumulative_r_in_the_order_its_trades_closed(lab: tuple[Lab, Market]) -> None:
+async def test_each_strategy_carries_its_equity_in_the_order_its_trades_closed_and_sizes_on_it(lab: tuple[Lab, Market]) -> None:
     lb, m = lab
-    lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.0)
+    perp(lb, "a", 1)
     m.books["BTCUSD"] = (None, None, 102.0)
     await lb.check()
     m.books["BTCUSD"] = (None, None, 100.0)  # back at the entry: a signal at its target would be refused
-    lb.perp(strategy("a", trails=False), "BTCUSD", "BTC", 2, Decision("buy", "x", entry=100.0, stop=99.0, target=102.0), cost_pct=0.0)
+    perp(lb, "a", 2)
     m.books["BTCUSD"] = (None, None, 99.0)
     await lb.check()
-    [record] = Lab.stats()["strategies"]
-    assert [r for _, r in record["curve"]] == pytest.approx([2.0, 1.0]) and record["max_drawdown_r"] == pytest.approx(1.0)
+    [record] = Lab.stats(1000.0)["strategies"]
+    # +2R on 20 contracts (2% of 1,000 at a 1 stop), then 2% of 1,040 buys 20 again and loses 1R
+    assert [e for _, e in record["curve"]] == pytest.approx([1040.0, 1020.0])
+    assert record["equity"] == pytest.approx(1020.0) and record["return_pct"] == pytest.approx(2.0)
+    assert record["max_drawdown_pct"] == pytest.approx(100 * 20 / 1040, abs=0.01) and record["total_r"] == pytest.approx(1.0)
+
+
+async def test_a_position_another_strategy_holds_blocks_nothing_and_each_account_is_its_own(lab: tuple[Lab, Market]) -> None:
+    lb, m = lab
+    perp(lb, "a", 1)
+    perp(lb, "b", 1, stop=98.0, target=104.0)  # the same underlying while a holds it
+    perp(lb, "a", 2)  # a holds BTC already: not twice
+    assert {r.strategy: r.qty for r in rows().values()} == {"a": 20.0, "b": 10.0}  # 2% of its own 1,000: 20 at a 1 stop, 10 at a 2 stop
+    m.books["BTCUSD"] = (None, None, 99.0)  # a is stopped; b's stop is 98
+    await lb.check()
+    done = {r["strategy"]: r for r in Lab.stats(1000.0)["strategies"]}
+    assert done["a"]["equity"] == pytest.approx(980.0) and done["b"]["equity"] == pytest.approx(1000.0) and done["b"]["open"] == 1
+    assert lb.account("a")[0] == pytest.approx(980.0) and lb.account("b") == pytest.approx((1000.0, 1000.0 - 10 * 100 / 10))  # b holds 100 of margin
+
+
+def test_a_signal_its_account_cannot_afford_is_measured_in_r_and_costs_nothing(lab: tuple[Lab, Market]) -> None:
+    lb, _ = lab
+    perp(lb, "a", 1, stop=50.0, target=200.0)  # 2% of 1,000 is 20; one contract risks 50
+    t = rows()["a"]
+    assert t.qty == 0 and t.risk_cash == 0 and t.margin == 0 and "cannot afford" in t.note
+
+
+async def test_option_lots_follow_the_strategys_own_account_and_the_margin_it_has_free(lab: tuple[Lab, Market]) -> None:
+    lb, _ = lab
+    plan = option_plan("long_option", [("call", 81_000.0, "buy", 500.0, 0.35)], time.time() + 86_400)
+    lb.option(plan, assessment(-0.5, 0.5), lots=40)  # 2% of 1,000 is 20: 40 lots of a 0.5 worst case
+    t = rows()["long_option"]
+    assert t.qty == 40 and t.risk_cash == pytest.approx(20.0) and t.margin == pytest.approx(20.0)
+    capped = option_plan("capped", [("call", 81_000.0, "buy", 500.0, 0.35)], time.time() + 86_400)
+    lb.option(capped, assessment(-0.5, 0.5), lots=5_000)  # more than the account can hold: 1,000 / 0.5
+    assert rows()["capped"].qty == 2_000
+    lb.option(option_plan("other", [("call", 81_000.0, "buy", 500.0, 0.35)], time.time() + 86_400), assessment(-0.5, 0.5), lots=0)
+    assert rows()["other"].qty == 0 and "cannot afford" in rows()["other"].note
+
+
+def test_the_demo_trades_fill_the_lab_and_clearing_them_leaves_every_other_trade_alone(lab: tuple[Lab, Market]) -> None:
+    from app import demo_lab
+
+    lb, _ = lab
+    perp(lb, "real", 1)
+    added = demo_lab.seed()
+    assert added > 100 and {r["strategy"] for r in Lab.stats(1000.0)["strategies"]} >= {"real", "demo_trend_breakout"}
+    assert demo_lab.clear() == added
+    assert [r["strategy"] for r in Lab.stats(1000.0)["strategies"]] == ["real"]

@@ -2,30 +2,30 @@
 
 import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import { R, rText, TOOLTIP_STYLE, VERDICT } from "@/components/lab/shared";
+import { R, TOOLTIP_STYLE, VERDICT } from "@/components/lab/shared";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { dateTime, num, pnlClass, signed } from "@/lib/format";
+import { dateTime, num, pnlClass, signed, signedPct, usd } from "@/lib/format";
 import type { LabStrategy } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** Its R added up trade by trade: the shape says more than the total — steady, lucky, or bleeding. */
+/** Its account's equity trade by trade: the shape says more than the total — steady, lucky, or bleeding. */
 function Curve({ s }: { s: LabStrategy }) {
   if (s.curve.length < 2) return <div className="grid h-16 place-items-center text-[11px] text-muted-foreground">curve after 2 closed trades</div>;
-  const data = [{ t: s.curve[0][0] - 1, r: 0 }, ...s.curve.map(([t, r]) => ({ t, r }))];
-  const tone = s.total_r >= 0 ? "var(--profit)" : "var(--loss)";
+  const data = [{ t: s.curve[0][0] - 1, v: s.start }, ...s.curve.map(([t, v]) => ({ t, v }))];
+  const tone = s.pnl >= 0 ? "var(--profit)" : "var(--loss)";
   return (
     <ResponsiveContainer width="100%" height={64}>
       <AreaChart data={data} margin={{ top: 4, right: 2, bottom: 0, left: 2 }}>
         <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} hide />
         <YAxis hide domain={["dataMin", "dataMax"]} />
-        <ReferenceLine y={0} stroke="var(--chart-ref)" strokeDasharray="2 3" />
+        <ReferenceLine y={s.start} stroke="var(--chart-ref)" strokeDasharray="2 3" />
         <Tooltip
           contentStyle={TOOLTIP_STYLE}
           labelFormatter={(t) => dateTime(Number(t))}
-          formatter={(v) => [rText(Number(v)), "Running total"]}
+          formatter={(v) => [usd(Number(v)), "Account"]}
         />
-        <Area type="linear" dataKey="r" stroke={tone} strokeWidth={2} fill={tone} fillOpacity={0.1} dot={false} animationDuration={450} />
+        <Area type="linear" dataKey="v" stroke={tone} strokeWidth={2} fill={tone} fillOpacity={0.1} dot={false} animationDuration={450} />
       </AreaChart>
     </ResponsiveContainer>
   );
@@ -74,15 +74,16 @@ export function Scorecards({ strategies, label }: { strategies: LabStrategy[]; l
                 <Badge variant={verdict.tone}>{verdict.text}</Badge>
               </div>
               <div className="flex items-baseline gap-2">
-                <R v={s.total_r} className="text-2xl font-semibold" />
-                <span className={cn("num text-sm", pnlClass(s.pnl))}>{signed(s.pnl)}</span>
+                <span className="num text-2xl font-semibold">{usd(s.equity)}</span>
+                <span className={cn("num text-sm", pnlClass(s.pnl))}>{signed(s.pnl)} · {signedPct(s.return_pct)}</span>
+                <R v={s.total_r} className="ml-auto text-xs" />
               </div>
               <Curve s={s} />
               <div className="grid grid-cols-4 gap-2">
                 <Fact label="Win rate">{s.win_rate === null ? "—" : `${num(s.win_rate, 0)}%`}</Fact>
                 <Fact label="Avg trade"><R v={s.avg_r} /></Fact>
                 <Fact label="Profit factor">{s.profit_factor === null ? "—" : num(s.profit_factor, 2)}</Fact>
-                <Fact label="Worst dip"><span className={s.max_drawdown_r ? "text-loss" : undefined}>{s.max_drawdown_r ? `-${num(s.max_drawdown_r, 1)}R` : "—"}</span></Fact>
+                <Fact label="Worst dip"><span className={s.max_drawdown_pct ? "text-loss" : undefined}>{s.max_drawdown_pct ? `-${num(s.max_drawdown_pct, 1)}%` : "—"}</span></Fact>
               </div>
               <Split s={s} />
             </CardContent>

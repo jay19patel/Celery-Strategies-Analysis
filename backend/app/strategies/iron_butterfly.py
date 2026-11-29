@@ -19,7 +19,6 @@ class IronButterfly(OptionStrategy):
     # Its breakevens sit close to the strike, so its probability of profit is under 50% by
     # construction; the credit it takes for that is what credit / width and the edge judge.
     required_checks = ("liquidity", "credit / width", "edge at realised vol")
-    default_on = True
     Params = Wings
 
     def pick(self, quotes: list[OptionQuote], spot: float) -> Picked:

@@ -49,7 +49,6 @@ class ExpiryHero(OptionStrategy):
     view, premium, risk = "directional", "debit", "defined"
     summary = "In the last hours before expiry, buy a cheap OTM option with the trend when it is below fair value at realised vol."
     required_checks = BUYER_CHECKS
-    default_on = True
     Params = HeroParams
 
     def expiry(self, ctx: OptionContext) -> float | None:

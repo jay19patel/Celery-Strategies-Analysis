@@ -109,10 +109,22 @@ async def test_a_broker_with_no_room_opens_nothing_but_the_strategies_are_still_
     assert d["candidates"] and len(AutoTrader.decisions()) == 1
     from app.trading.lab import Lab
 
-    lab = Lab.stats()["trades"]
+    lab = Lab.stats(1000.0)["trades"]
     assert lab and any(t["taken"] for t in lab)  # the first pass's pick, which the account opened
     passed = [c["strategy"] for c in d["candidates"] if c.get("status") == "candidate"]
     assert {t["strategy"] for t in lab} >= set(passed)  # every structure its own rules passed is in the lab
+
+
+async def test_the_lab_trades_every_structure_on_its_own_account_even_when_no_broker_auto_trades(env: Any) -> None:
+    from app.trading.lab import Lab
+
+    auto = make(env)
+    d = await auto.decide("BTC", [])
+    assert d["action"] == "skip" and "off on every active broker" in d["reason"] and not opened()
+    trades = Lab.stats(1000.0)["trades"]
+    assert trades and not any(t["taken"] for t in trades)
+    budget = 1000 * env.settings().risk_per_trade_pct / 100
+    assert any(t["qty"] > 0 for t in trades) and all(t["risk_cash"] <= budget + 1e-9 for t in trades)  # each on its own 1,000
 
 
 async def test_an_automatic_perpetual_position_takes_the_underlyings_one_slot(env: Any) -> None:

@@ -8,7 +8,7 @@ The rules a strategy keeps:
   - It returns the reason it did nothing (`none("...")`) as carefully as the reason it trades.
   - Its stop sits where the idea is wrong; its target is a price; both on the right side of entry.
   - Its numbers are `Params`: defaults, bounds and a description. The dashboard draws the form.
-  - It starts off (`default_on = False`) and on paper; a measured edge earns it size.
+  - It starts on (`default_on`) and on paper; a measured edge earns it size. Set `default_on = False` to hold it back.
 """
 
 from __future__ import annotations

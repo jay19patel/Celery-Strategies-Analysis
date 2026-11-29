@@ -567,15 +567,21 @@ class TradingService:
     def risk_scale(self, broker: str, strategy: str, equity: float, underlying: str = "") -> tuple[float, str]:
         """The multiple of `risk_per_trade_pct` an automatic entry gets (`trading.edge`): the
         strategy's `record`, times the broker's drawdown from its equity peak, times the underlying's
-        volatility (`vol_scale`). Returns the multiple and why it is not 1."""
+        volatility (`vol_scale`), times what its latest losing days in a row allow (`streak_scale`). Returns the multiple and why it is not 1."""
         s: Settings = self.settings()
         with session() as db:
-            pnls = db.exec(select(Structure.pnl).where(Structure.broker == broker, Structure.status == "closed")
-                           .order_by(col(Structure.closed_at))).all()
+            closed = db.exec(select(Structure.pnl, Structure.closed_at).where(Structure.broker == broker, Structure.status == "closed")
+                             .order_by(col(Structure.closed_at))).all()
+        days: dict[str, float] = {}
+        for pnl, closed_at in closed:
+            if closed_at:
+                day = trading_day(s.day_timezone, closed_at)
+                days[day] = days.get(day, 0.0) + (pnl or 0.0)
         e, why_edge = edge.scale(self.record(strategy), s.risk_per_trade_pct, broker == "delta" and s.is_real_money)
-        d, why_dd = edge.drawdown_scale(edge.drawdown(equity, [p or 0.0 for p in pnls]))
+        d, why_dd = edge.drawdown_scale(edge.drawdown(equity, [p or 0.0 for p, _ in closed]))
         v, why_vol = self.vol_scale(underlying) if underlying else (1.0, "")
-        return e * d * v, "; ".join(w for w in (why_edge, why_dd, why_vol) if w)
+        k, why_streak = edge.streak_scale(days, trading_day(s.day_timezone))
+        return e * d * v * k, "; ".join(w for w in (why_edge, why_dd, why_vol, why_streak) if w)
 
     def _check_drawdown(self, broker: str, equity: float) -> None:
         """Equity `max_drawdown_pct` below its peak stops every entry on every broker."""

@@ -77,13 +77,13 @@ def test_a_drawdown_from_the_peak_cuts_the_risk_but_never_stops_it() -> None:
     assert edge.drawdown_scale(0.30)[0] == 0.25
 
 
-def _closed(i: int, strategy: str, pnl: float, broker: str = "paper", source: str = "auto", version: int | None = None) -> None:
+def _closed(i: int, strategy: str, pnl: float, broker: str = "paper", source: str = "auto", version: int | None = None, closed_at: float | None = None) -> None:
     from app.core.db import session
     from app.core.models import Structure
 
     with session() as s:
         s.add(Structure(id=f"{strategy}-{i}", broker=broker, underlying="BTC", strategy=strategy, source=source, status="closed",
-                        expiry=0.0, qty=1, pnl=pnl, max_loss=10.0, take_profit_pct=0, stop_loss_pct=0, opened_at=i, closed_at=i + 1.0,
+                        expiry=0.0, qty=1, pnl=pnl, max_loss=10.0, take_profit_pct=0, stop_loss_pct=0, opened_at=i, closed_at=closed_at or i + 1.0,
                         strategy_version=version))
         s.commit()
 
@@ -112,3 +112,32 @@ def test_automatic_sizing_reads_the_strategies_own_record_and_the_brokers_drawdo
     # the 175 the closed trades lost on net, against 1,000 now: about 15% below the peak
     x, why = env.trading.risk_scale("paper", "supertrend", 1_000.0)
     assert x == 0.5 and "below the equity peak" in why
+
+
+def test_losing_days_back_to_back_cool_the_account_off_and_a_day_without_trades_ends_the_streak() -> None:
+    today = "2026-11-29"
+    red = lambda *days: dict.fromkeys(days, -5.0)  # noqa: E731
+    assert edge.streak_scale({}, today) == (1.0, "")
+    assert edge.streak_scale({"2026-11-28": 4.0}, today)[0] == 1.0
+    assert edge.streak_scale(red("2026-11-28"), today)[0] == 0.5
+    assert edge.streak_scale(red("2026-11-28", "2026-11-27"), today)[0] == 0.25
+    x, why = edge.streak_scale(red("2026-11-28", "2026-11-27", "2026-11-26"), today)
+    assert x == 0 and "a day off" in why and "3 losing days" in why
+    assert edge.streak_scale(red("2026-11-27", "2026-11-26", "2026-11-25"), today)[0] == 1.0  # yesterday had no trade: the day off is over
+    assert edge.streak_scale(red("2026-11-28") | {"2026-11-27": 3.0}, today)[0] == 0.5  # a green day stops the count
+
+
+def test_a_red_day_halves_the_next_sessions_automatic_risk_and_three_keep_it_out(env: Any) -> None:
+    from app.trading.risk import day_start, trading_day
+
+    tz = env.settings().day_timezone
+    noon = day_start(tz, trading_day(tz)) - 12 * 3600  # yesterday at noon
+    assert env.trading.risk_scale("paper", "supertrend", 10_000.0) == (1.0, "")
+    _closed(0, "supertrend", -5.0, closed_at=noon)
+    x, why = env.trading.risk_scale("paper", "supertrend", 10_000.0)
+    assert x == 0.5 and "1 losing day" in why
+    _closed(1, "supertrend", -5.0, closed_at=noon - 86_400)
+    _closed(2, "supertrend", -5.0, closed_at=noon - 2 * 86_400)
+    assert env.trading.risk_scale("paper", "supertrend", 10_000.0)[0] == 0
+    _closed(3, "supertrend", -5.0, source="manual", broker="delta", closed_at=noon)  # another broker's day is its own
+    assert env.trading.risk_scale("delta", "supertrend", 10_000.0)[0] != 0

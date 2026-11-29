@@ -89,6 +89,15 @@ def test_sources_naming_the_same_price_merge_and_count():
     assert view["confluences"][0]["confluence"] == 3
 
 
+def test_the_volume_poc_and_the_tpo_poc_at_one_price_are_two_sources():
+    """Contracts and time agreeing on a price is the strongest POC there is."""
+    view = nearby.read(PRICE, ATR, profile={"session": {"poc": 110.0, "value_high": None, "value_low": None}, "tpo": {"poc": 110.1}})
+    [level] = view["above"]
+    assert level["confluence"] == 2 and {level["kind"], *level["agrees"]} == {"poc", "tpo"}
+    far = nearby.read(PRICE, ATR, profile={"session": {"poc": 110.0, "value_high": None, "value_low": None}, "tpo": {"poc": 120.0}})
+    assert [lv["confluence"] for lv in far["above"]] == [1, 1]  # a different price is a different level
+
+
 def test_two_sources_of_the_same_kind_do_not_inflate_confluence():
     """Two pools at one price is one source agreeing with itself, not two sources agreeing."""
     view = nearby.read(PRICE, ATR, liquidity=liquidity(pools=[pool(110), pool(110.1, touches=2)]))

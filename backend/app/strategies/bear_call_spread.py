@@ -16,7 +16,6 @@ class BearCallSpread(OptionStrategy):
     label = "Bear Call Spread"
     view, premium, risk = "bearish", "credit", "defined"
     summary = "Sell an OTM call, buy a higher call. Profits if price stays below the short strike."
-    default_on = True
     Params = ShortDeltaWings
 
     def pick(self, quotes: list[OptionQuote], spot: float) -> Picked:
