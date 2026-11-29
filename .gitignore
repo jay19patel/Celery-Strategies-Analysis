@@ -4,46 +4,33 @@
 # Python
 __pycache__/
 *.py[cod]
-*.pyo
-*.pyd
-*.so
 *.egg-info/
-dist/
-build/
-
-# Virtual envs
 .venv/
-venv/
-env/
+.pytest_cache/
+.ruff_cache/
 
 # IDE/editor
 .vscode/
 .idea/
-*.code-workspace
 
-# Docker
-*.log
+# Local environment/config (the example is tracked)
+.env
+.env.*
+!.env.example
 
-# Logs directory
+# Logs
 logs/
 *.log
 
-# Local environment/config
-.env
-.env.*
-
-# Project outputs
-results_*.json
-
-# Misc
+# Local tool config
 .claude
+
 # Runtime state — never commit (contains broker credentials + trading state)
 data/
 *.db
 *.db-journal
 *.sqlite
 *.sqlite3
-celerybeat-schedule*
 
 # The engine's one-process lock, beside its database
 *.engine.lock

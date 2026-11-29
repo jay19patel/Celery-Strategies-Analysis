@@ -34,6 +34,7 @@ class DecayParams(Params):
 
 class ExpiryDecay(OptionStrategy):
     name = "expiry_decay"
+    default_on = True
     version = 2  # v2: a far strike must pay for the measured fat tail, not only the lognormal
     label = "Expiry Decay Spread"
     view, premium, risk = "neutral", "credit", "defined"

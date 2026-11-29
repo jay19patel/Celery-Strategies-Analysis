@@ -1,0 +1,19 @@
+# The backend only; the dashboard is deployed elsewhere. `docker compose up -d --build`
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - tradebuddy-data:/data
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  tradebuddy-data:

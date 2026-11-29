@@ -1,14 +1,25 @@
-.PHONY: help dev backend install test lint fmt typecheck check clean
+.PHONY: help dev dev-backend dev-frontend docker docker-logs docker-down install test lint fmt typecheck check clean
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
 
-dev:  ## Backend and dashboard with hot reload
-	./start.sh
+dev:  ## Backend (:8000) and dashboard (:3000) with hot reload
+	$(MAKE) -j2 dev-backend dev-frontend
 
-backend:  ## Backend only (production mode, single worker)
-	./start_backend.sh run
+dev-backend:  ## Backend only, with hot reload
+	cd backend && ../.venv/bin/python -m uvicorn app.main:app --reload
 
+dev-frontend:  ## Dashboard only, with hot reload
+	cd frontend && npm run dev
+
+docker:  ## Build and start the backend in Docker (detached)
+	docker compose up -d --build
+
+docker-logs:  ## Follow the backend container's logs
+	docker compose logs -f backend
+
+docker-down:  ## Stop the backend container (the data volume stays)
+	docker compose down
 
 install:  ## Install backend and frontend dependencies
 	uv venv -p 3.13 .venv

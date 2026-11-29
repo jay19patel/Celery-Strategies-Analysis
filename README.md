@@ -13,13 +13,25 @@ Delta account. Every strategy is one file in `backend/app/strategies/`.
 Needs Python 3.13 with [uv](https://docs.astral.sh/uv/), and Node 20.9+.
 
 ```bash
-cp .env.example .env      # set AUTH_PIN, and an AI provider key if you want the market brief
-./start.sh                # backend on :8000, dashboard on :3000
+cp .env.example .env      # set AUTH_PIN (AI provider keys go on Settings → AI)
+make install && make dev  # backend on :8000, dashboard on :3000
 ```
 
 Open **http://localhost:3000** and unlock with your PIN. Paper trading on live market data starts
-immediately: no exchange keys needed. Run the halves on their own with `backend/start.sh` and
-`frontend/start.sh`.
+immediately: no exchange keys needed. The halves alone: `make dev-backend`, `make dev-frontend`.
+
+## Backend in Docker
+
+The dashboard is deployed separately; Docker runs the backend only (`docker-compose.yml`, `backend/Dockerfile`).
+
+```bash
+cp .env.example .env      # set AUTH_PIN
+make docker               # build and start on :8000; make docker-logs / make docker-down
+```
+
+The database, its lock and the option-chain snapshots live in the `tradebuddy-data` volume and survive
+rebuilds. Point the dashboard's `BACKEND_URL` (and `NEXT_PUBLIC_WS_URL` for the live socket) at this host; put TLS in
+front of it before it is reachable from the internet.
 
 ## How it decides
 

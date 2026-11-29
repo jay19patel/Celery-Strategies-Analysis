@@ -190,7 +190,8 @@ async def test_a_scheduled_event_before_expiry_keeps_every_seller_out(env: Any) 
     d = await auto.decide("BTC", ["paper"])
     assert d["action"] == "skip"
     statuses = {c["strategy"]: c.get("status", "") for c in d["candidates"]}
-    sellers = [k for k in statuses if registry.option(k).premium == "credit"]  # type: ignore[union-attr]
+    # expiry_decay has its own last-hours window: outside it, it never reaches the event gate.
+    sellers = [k for k in statuses if registry.option(k).premium == "credit" and not statuses[k].startswith("no expiry")]  # type: ignore[union-attr]
     assert sellers and all("scheduled event" in statuses[k] for k in sellers)
     assert not opened()
 

@@ -186,8 +186,8 @@ invalidates in `lib/live.tsx`.
 ## Commands
 
 ```bash
-./start.sh                 # backend :8000 + dashboard :3000, hot reload
-./start_backend.sh         # backend only (production mode, single worker)
+make dev                   # backend :8000 + dashboard :3000, hot reload (dev-backend / dev-frontend alone)
+make docker                # backend only, in Docker (docker-compose.yml); data in the tradebuddy-data volume
 make install               # .venv with the backend, npm install for the dashboard
 make check                 # ruff, eslint, tsc, pytest
 cd backend && ../.venv/bin/python -m app.backtest.perp trend_4h_short --underlying BTC   # perp backtest on stored bars (live exits)

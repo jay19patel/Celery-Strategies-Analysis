@@ -13,6 +13,7 @@ from app.strategies.base import Context, Decision, Strategy, bracket, next_level
 
 class KeyLevelRejection(Strategy):
     name = "key_level_rejection"
+    default_on = True
     label = "Key level rejection"
     summary = "Delta outlier + LVN + single print at one price: trade the rejection when price comes back to it."
     stop_rule = "past the rejection bar's extreme, plus 0.25 ATR"

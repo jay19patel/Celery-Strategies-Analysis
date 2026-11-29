@@ -18,6 +18,7 @@ def _at(price: float, levels: dict, names: tuple[str, ...]) -> tuple[str, float]
 
 class APlusAuction(Strategy):
     name = "a_plus_auction"
+    default_on = True
     label = "A+ value edge + OI wall"
     summary = "Absorption or exhaustion at yesterday's VAH/VAL where an option OI wall also sits: trade the pattern."
     stop_rule = f"past the pattern's extreme, plus {STOP_BUFFER_ATR:g} ATR"

@@ -15,6 +15,7 @@ from app.strategies.base import Context, Decision, Strategy, bracket, next_level
 
 class OrderBlockRetest(Strategy):
     name = "order_block_retest"
+    default_on = True
     label = "Order block retest"
     summary = "First tap of a 15m order block left by a CHoCH, a liquidity grab or beside an FVG: trade the bounce."
     stop_rule = "past the far side of the block, plus 0.25 ATR"

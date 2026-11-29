@@ -9,6 +9,7 @@ from app.strategies.base import Context, Decision, Strategy, bracket, none
 
 class FlowBreakout(Strategy):
     name = "flow_breakout"
+    default_on = True
     version = 2  # v2: a stop inside the costs is refused
     label = "Flow breakout"
     summary = "On a trend day, a fresh close beyond yesterday's value with stacked imbalances and delta the same way."
