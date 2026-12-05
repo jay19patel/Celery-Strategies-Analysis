@@ -125,12 +125,17 @@ async def test_the_guard_closes_after_the_maximum_hold(perp: Any) -> None:
     assert perp.trading.structure(view["id"])["close_reason"].startswith("max hold")
 
 
-async def test_levels_on_the_wrong_side_and_a_second_position_are_refused(perp: Any) -> None:
+async def test_levels_on_the_wrong_side_and_a_strategys_second_position_are_refused(perp: Any) -> None:
     with pytest.raises(Refused, match="stop below"):
         await perp.trading.open_directional("paper", "BTC", "buy", 5, 80_500, 81_000, "manual", "manual", "req-perp-bad", "")
     await perp.trading.open_directional("paper", "BTC", "buy", 5, 79_500, 81_000, "trend_4h_short", "auto", "req-perp-one", "")
+    with pytest.raises(Refused, match="one per"):  # the same strategy on the same symbol, twice
+        await perp.trading.open_directional("paper", "BTC", "buy", 5, 79_500, 81_000, "trend_4h_short", "auto", "req-perp-same", "")
+    # on paper another strategy holds the symbol beside it; a hand-made position still meets any
+    other = await perp.trading.open_directional("paper", "BTC", "sell", 5, 80_500, 79_000, "flow_breakout", "auto", "req-perp-two", "")
+    assert other["status"] == "open"
     with pytest.raises(Refused, match="one per symbol"):
-        await perp.trading.open_directional("paper", "BTC", "sell", 5, 80_500, 79_000, "flow_breakout", "auto", "req-perp-two", "")
+        await perp.trading.open_directional("paper", "BTC", "buy", 5, 79_500, 81_000, "manual", "manual", "req-perp-hand", "")
 
 
 async def test_an_options_structure_and_a_perp_position_do_not_block_each_other(perp: Any) -> None:
@@ -202,23 +207,37 @@ async def test_a_signal_against_a_strong_day_bias_is_shown_and_not_taken(perp: A
     assert "bearish (-0.70)" in runner.latest[("long", "BTCUSD")]["reason"]
 
 
-async def test_the_runner_trades_the_best_signal_once_per_bar(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_runner_trades_every_signal_once_per_bar_each_strategy_on_its_own(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     slow, best = Always("slow", 1.5), Always("best", 3.0)
     s = use(monkeypatch, perp, slow, best)
     runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
     await runner._symbol("BTC", s)
-    held = perp.trading.structures("open")
-    assert len(held) == 1 and held[0]["strategy"] == "best"
-    signals = runner.signals()
-    assert {r["strategy"]: r["action"] for r in signals} == {"best": "open"}  # the loser is not stored...
-    assert "better trade" in runner.latest[("slow", "BTCUSD")]["reason"]  # ...only shown live
+    assert {h["strategy"] for h in perp.trading.structures("open")} == {"slow", "best"}  # one slot each, not one between them
+    assert {r["strategy"]: r["action"] for r in runner.signals()} == {"best": "open", "slow": "open"}
     await runner._symbol("BTC", s)  # the same closed bar is never decided twice
     assert slow.calls == best.calls == 1
 
 
+async def test_where_a_symbol_is_one_position_the_best_signal_gets_it(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Delta nets a symbol into one position: the strategies compete, and the gate names the loser's reason."""
+    from app.trading import service as service_mod
+
+    monkeypatch.setattr(service_mod, "per_strategy", lambda broker: False)
+    slow, best = Always("slow", 1.5), Always("best", 3.0)
+    s = use(monkeypatch, perp, slow, best)
+    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    await runner._symbol("BTC", s)
+    [held] = perp.trading.structures("open")
+    assert held["strategy"] == "best"
+    assert {r["strategy"]: r["action"] for r in runner.signals()} == {"best": "open"}  # the loser is not stored...
+    assert "one per" in runner.latest[("slow", "BTCUSD")]["reason"]  # ...only shown live
+
+
 async def test_a_measured_expectancy_beats_a_farther_target(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.trading import edge
+    from app.trading import service as service_mod
 
+    monkeypatch.setattr(service_mod, "per_strategy", lambda broker: False)  # one position per symbol: they compete
     records = {"slow": edge.measure([1.0, -0.5, 0.8, 0.6] * 10), "best": edge.measure([1.0] * 5)}  # proven vs unmeasured
     monkeypatch.setattr(perp.trading, "record", lambda name: records[name])
     slow, best = Always("slow", 1.5), Always("best", 3.0)
@@ -485,6 +504,9 @@ async def test_a_strategy_stopped_out_today_is_not_re_entered_on_that_symbol(per
 
 async def test_the_lab_trades_every_signal_the_account_took_lost_the_slot_or_refused(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """The account takes one; the lab measures all of them, and says what the account did with each."""
+    from app.trading import service as service_mod
+
+    monkeypatch.setattr(service_mod, "per_strategy", lambda broker: False)  # one position per symbol: the other is refused
 
     slow, best = Always("slow", 1.5), Always("best", 3.0)
     s = use(monkeypatch, perp, slow, best)
@@ -493,7 +515,7 @@ async def test_the_lab_trades_every_signal_the_account_took_lost_the_slot_or_ref
     rows = {t["strategy"]: t for t in lab_trades()}
     assert set(rows) == {"slow", "best"} and all(t["status"] == "open" for t in rows.values())
     assert rows["best"]["taken"] and not rows["slow"]["taken"]
-    assert "better trade" in rows["slow"]["note"]
+    assert "one per" in rows["slow"]["note"]
 
 
 async def test_a_lab_that_fails_never_costs_the_account_its_entry(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:

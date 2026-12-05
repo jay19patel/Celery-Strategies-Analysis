@@ -1,7 +1,8 @@
 """The options auto-trader: one decision per underlying every `INTERVAL_MINUTES`.
 
-  1. room     a broker already holding an automatic position on the underlying is skipped — after
-              the strategies are evaluated, so the lab (`trading.lab`) still trades every structure
+  1. room     a broker whose slot is taken is skipped — on paper the strategy's own (it holds an
+              underlying once), on Delta any position on it — after the strategies are evaluated,
+              so the lab (`trading.lab`) still trades every structure
   2. each     every option strategy switched on for the underlying (`app/strategies/`) picks its
               expiry, scores the regime there, and builds its structure if the score clears
               `MIN_SCORE`; a credit is not sold through a scheduled event
@@ -37,7 +38,7 @@ from app.settings import Settings
 from app.strategies import registry
 from app.trading.desk import Desk
 from app.trading.lab import Lab
-from app.trading.risk import AUTO_SOURCES, day_start, trading_day
+from app.trading.risk import AUTO_SOURCES, day_start, per_strategy, trading_day
 from app.trading.service import HELD, TradingService
 
 log = logging.getLogger(__name__)
@@ -97,16 +98,18 @@ class AutoTrader:
         return "; ".join(out)
 
     @staticmethod
-    def _room(broker: str, underlying: str) -> str:
-        """Why `broker` cannot take another automatic entry on `underlying`, or "" — checked before
-        anything is built, so a full broker is a skip that is not written down. The heat cap needs
-        the size, so it is the gate's (`trading.risk.portfolio_refusal`)."""
+    def _room(broker: str, underlying: str, strategy: str) -> str:
+        """Why `broker` cannot take another automatic entry from `strategy` on `underlying`, or "" — checked
+        before the strategy is built, so a full slot is a skip that is not written down. On paper the slot is
+        the strategy's own; on Delta any position holds it. The heat cap needs the size, so it is the gate's
+        (`trading.risk.portfolio_refusal`)."""
         with session() as db:
             held = db.exec(select(Structure).where(
                 Structure.broker == broker, Structure.underlying == underlying, col(Structure.status).in_(HELD),
                 col(Structure.source).in_(AUTO_SOURCES),
-            )).first()
-        return f"already holds an automatic {underlying} position ({held.strategy})" if held else ""
+            )).all()
+        same = next((st for st in held if not per_strategy(broker) or st.strategy == strategy), None)
+        return f"already holds an automatic {underlying} position ({same.strategy})" if same else ""
 
     @staticmethod
     def _stopped_today(underlying: str, since: float) -> set[str]:
@@ -146,11 +149,7 @@ class AutoTrader:
         return dec.model_dump()
 
     async def _decide(self, dec: Decision, underlying: str, brokers: list[str], s: Settings) -> None:
-        no_room = {b: why for b in brokers if (why := self._room(b, underlying))}
-        full = (
-            "auto-trading is off on every active broker" if not brokers
-            else "no room: " + "; ".join(f"{b} {why}" for b, why in no_room.items()) if len(no_room) == len(brokers) else ""
-        )
+        full = "auto-trading is off on every active broker" if not brokers else ""
         strategies = {n: p for n, p in registry.enabled(s, "options").items() if s.strategy_on(n, underlying)}
         if not strategies:
             dec.reason = f"no option strategy is switched on for {underlying}"
@@ -198,8 +197,11 @@ class AutoTrader:
             if name in stopped:
                 entry["status"] = "stopped out on this underlying earlier today: not re-entered until tomorrow"
                 continue
-            if not s.strategy_brokers(name):
+            if not (targets := [b for b in s.strategy_brokers(name) if b in brokers]):
                 entry["status"] = "lab only: switched to trade on no broker"
+                continue
+            if len(rooms := {b: why for b in targets if (why := self._room(b, underlying, name))}) == len(targets):
+                entry["status"] = "no room: " + "; ".join(f"{b} {why}" for b, why in rooms.items())
                 continue
             if plugin.premium == "credit" and (event := s.event_between(ctx.now, expiry)):
                 entry["status"] = f"scheduled event at {event} UTC before expiry"
@@ -238,11 +240,12 @@ class AutoTrader:
             return
         dec.strategy = chosen["strategy"]
         why = f"rules chose {chosen['label']} (score {chosen['score']})"
-        await self._open(dec, plans[chosen["strategy"]], chosen, brokers, no_room, why, s)
+        await self._open(dec, plans[chosen["strategy"]], chosen, brokers, why, s)
 
     async def _open(
-        self, dec: Decision, plan: Plan, choice: dict[str, Any], brokers: list[str], no_room: dict[str, str], why: str, s: Settings,
+        self, dec: Decision, plan: Plan, choice: dict[str, Any], brokers: list[str], why: str, s: Settings,
     ) -> None:
+        no_room = {b: why_not for b in brokers if (why_not := self._room(b, plan.underlying, plan.strategy))}
         with session() as db:  # the id makes the request: a re-run of this decision opens nothing twice
             db.add(dec)
             db.commit()

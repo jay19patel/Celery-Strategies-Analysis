@@ -99,7 +99,7 @@ export default function LabPage() {
               <h2 className="text-sm font-semibold">Each strategy</h2>
               <p className="text-xs text-muted-foreground">
                 The line is its account, trade by trade. A verdict needs about 30 closed trades. The bar at the bottom splits its trades
-                into the ones the account also took and the ones only the lab traded — if &quot;only lab&quot; earns more, it is losing its best trades to the slot.
+                into the ones the account also took and the ones only the lab traded — if &quot;only lab&quot; earns more, the account\u2019s rules are costing it its best trades.
               </p>
             </div>
             <Scorecards strategies={ranked} label={label} />

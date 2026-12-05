@@ -1,8 +1,8 @@
 """The strategy lab: every signal each strategy gives, traded on its own.
 
-The account holds one automatic position per underlying: when two strategies fire, the better
-trade takes the slot and the other is never measured, and a day bias, the heat cap or an earlier
-stop refuse more. The lab trades every signal, one open trade per strategy and underlying, with no
+The account lets a strategy hold an underlying once (on Delta, any one position holds it), and a day
+bias, the heat caps, the account's drawdown or an earlier stop refuse more: a signal it does not take
+would otherwise never be measured. The lab trades every signal, one open trade per strategy and underlying, with no
 broker and no gate but the strategy's own: a position another strategy holds blocks nothing. Each
 strategy trades its own paper account, the starting balance of the Settings paper account, sized as
 the paper broker sizes (`risk_per_trade_pct` of that account's equity, fees in, margin held). The
@@ -35,6 +35,7 @@ from app.options.assess import DEBIT_TAKE_PROFIT_PCT, unit_risk
 from app.options.pricing import LegSpec, net_premium, payoff
 from app.options.strategies import Plan
 from app.settings import Settings
+from app.strategies import registry
 from app.strategies.base import Decision, Strategy
 from app.trading import edge
 from app.trading.risk import direction
@@ -96,7 +97,7 @@ class Lab:
             db.add(LabTrade(
                 id=tid, strategy=strategy.name, family="perp", underlying=underlying, symbol=symbol,
                 direction=1 if d.side == "buy" else -1, opened_at=now, entry=entry, stop=d.stop, initial_stop=d.stop,
-                target=d.target, peak=entry, cost_pct=cost_pct, trails=strategy.trails,
+                target=d.target, peak=entry, cost_pct=cost_pct, fee_pct=2 * fee_rate * 100, version=strategy.version, trails=strategy.trails,
                 until=now + strategy.max_hold_hours * 3600, qty=qty, margin=qty * contract_value * entry / leverage,
                 risk_cash=qty * contract_value * abs(entry - d.stop), note="" if qty else TOO_SMALL, reason=d.reason[:300],
             ))
@@ -126,6 +127,7 @@ class Lab:
                 id=f"{plan.strategy}:{plan.underlying}:{int(now)}", strategy=plan.strategy, family="options",
                 underlying=plan.underlying, opened_at=now, note=(note if lots else f"{note} — {TOO_SMALL}".removeprefix(" — "))[:300],
                 qty=lots, margin=lots * unit, risk_cash=lots * unit, direction=direction(net_delta), reason=why[:300],
+                version=(cls.version if (cls := registry.get(plan.strategy)) else 1),
                 expiry=plan.expiry, worst_case=unit, fees=a["round_trip_fees"],
                 settle=a["net_premium"] > 0 and a["max_loss"] is not None,
                 legs=[{"symbol": leg.symbol, "kind": leg.kind, "strike": leg.strike, "side": leg.side, "size": leg.ratio,
@@ -153,7 +155,9 @@ class Lab:
         mark, side = quote[2], row.direction
         if row.trails:
             row.peak = max(row.peak or row.entry, mark) if side > 0 else min(row.peak or row.entry, mark)
-            row.stop = trailed(side, row.entry, abs(row.entry - row.initial_stop), row.stop, row.peak, row.cost_pct)
+            # Break-even as the guard sets it: after the fees alone (`trading.trail`). The result is still charged
+            # the spread and funding, but a stop moved by them would close trades the account keeps.
+            row.stop = trailed(side, row.entry, abs(row.entry - row.initial_stop), row.stop, row.peak, row.fee_pct or row.cost_pct)
         if (mark - row.stop) * side <= 0:
             why = "trailing stop" if row.stop != row.initial_stop else "stop loss"
         elif row.target and (mark - row.target) * side >= 0:

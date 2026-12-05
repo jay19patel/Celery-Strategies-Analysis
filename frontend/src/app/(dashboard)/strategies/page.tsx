@@ -225,7 +225,7 @@ function StrategyCard({
       <CardContent className="mt-auto space-y-3 pt-0 text-xs">
         <div className="grid grid-cols-2 gap-2 rounded-lg bg-secondary/60 p-2.5 text-[11px] sm:grid-cols-4">
           <div>
-            <div className="text-muted-foreground">Automatic trades</div>
+            <div className="text-muted-foreground">Signals measured</div>
             <div className="num font-semibold">{s.record.trades_r}</div>
           </div>
           <div>
@@ -245,6 +245,11 @@ function StrategyCard({
             </div>
           </div>
         </div>
+
+        <p className="text-[11px] text-muted-foreground">
+          Paper size <b className={cn("num", s.sizing.scale === 0 && "text-loss")}>{s.sizing.scale === 0 ? "none" : `${s.sizing.scale.toFixed(2)}× risk`}</b>
+          {s.sizing.why ? ` — ${s.sizing.why}` : " — not measured either way yet: the configured risk"}
+        </p>
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-medium text-muted-foreground">Symbols</span>

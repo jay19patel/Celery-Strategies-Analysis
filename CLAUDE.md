@@ -135,13 +135,16 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
     live; elsewhere it is sized on a move of three expected moves, not on its stop.
 15. **Size follows a measured edge.** Every fee is charged with India's 18% GST. Automatic entries
     risk `risk_per_trade_pct` times `TradingService.risk_scale`, read on the strategy's current
-    `version` only: a strategy proven losing over 30+ trades (its whole 95% range in R below zero),
+    `version` only — on paper from its lab record (every signal it gave, `TradingService.record`),
+    on real money from the account's own trades (`account_record`): a strategy proven losing over
+    30+ trades (its whole 95% range in R below zero),
     or still losing on average after 50, gets nothing; one proven winning — with at least 5 losses
     in its record — a quarter Kelly on the low end of the range (1-2x); and on Delta live anything
     not yet proven on paper gets nothing.
     The underlying's 30-day realised volatility in the top 20% of its year halves the risk.
     Losing days back to back cool it off (`edge.streak_scale`): the session after a red day trades half
-    the risk, after two a quarter, after three none; a day with no closed trade ends the count.
+    the risk, after two a quarter, after three none; a red day lost at least one trade's risk (a
+    smaller loss is a flat day), and a day with no closed trade ends the count.
     A drawdown of 10% from the broker's equity peak halves the risk, 20% quarters it, and
     `max_drawdown_pct` (25%) stops every entry and closes every position until resumed by hand.
 16. **Bars are fitted to the mark.** A stored traded bar never leaves its mark-price bar's range by
@@ -153,9 +156,11 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
 18. **Stop all stops.** The kill switch (`risk.kill_state`, in the database) refuses every entry on
     every broker, manual included, until resumed; then every position is closed.
 19. **The portfolio caps automatic risk.** Per broker, automatic entries hold one position per
-    underlying across every family, their worst cases stay within `MAX_HEAT_PCT` (4%) of equity,
-    and those pointing the same way across underlyings within `MAX_SAME_WAY_PCT` (3%): BTC and ETH
-    are one bet. Paper perpetuals pay funding at each 8h settlement, as on the exchange.
+    underlying across every family on Delta (the exchange nets a symbol into one position) and one
+    per strategy and underlying on paper, which measures every strategy; on both, their worst cases
+    stay within `MAX_HEAT_PCT` (4%) of equity, and those pointing the same way across underlyings
+    within `MAX_SAME_WAY_PCT` (3%): BTC and ETH are one bet. Paper perpetuals pay funding at each 8h
+    settlement, as on the exchange.
 20. **The desk matches the exchange.** Delta positions are reconciled with open structures at start
     and every 5 minutes; a mismatch blocks Delta entries until they agree. It never trades to fix one.
 

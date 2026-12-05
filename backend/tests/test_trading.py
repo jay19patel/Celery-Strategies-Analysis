@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from dataclasses import replace
 from typing import Any
@@ -145,8 +146,10 @@ async def test_an_unknown_outcome_blocks_the_broker_until_resolved(env: Any) -> 
 async def test_gates_refuse_with_the_rule_named(env: Any) -> None:
     plan = condor(env)
     await env.trading.open("paper", plan, QTY, "auto", "req-gate-1")
-    with pytest.raises(Refused, match="one per underlying"):
+    with pytest.raises(Refused, match="one per strategy and underlying"):  # paper: a strategy holds an underlying once
         await env.trading.open("paper", plan, QTY, "auto", "req-gate-2")
+    other = dataclasses.replace(plan, strategy="iron_butterfly")  # ...and another strategy holds it beside it
+    assert (await env.trading.open("paper", other, QTY, "auto", "req-gate-other"))["status"] == "open"
     # The portfolio rules pace automatic entries only: a dashboard ticket opens beside them.
     assert (await env.trading.open("paper", plan, QTY, "manual", "req-gate-manual"))["status"] == "open"
     with pytest.raises(Refused, match="quantity"):

@@ -41,7 +41,9 @@ export default function LabStrategyPage() {
             <>
               Its own paper account <b className="num text-foreground">{usd(rec.equity)}</b> ({signedPct(rec.return_pct)} on {usd(rec.start, 0)}) ·{" "}
               {rec.trades} closed{rec.open ? `, ${rec.open} open` : ""} · worst dip <b className="num text-foreground">{rec.max_drawdown_pct ? `${num(rec.max_drawdown_pct, 1)}%` : "—"}</b> ·{" "}
-              {signed(rec.total_r)}R{rec.ci_low_r !== null && rec.ci_high_r !== null ? ` (95% range of a trade ${signed(rec.ci_low_r)}R to ${signed(rec.ci_high_r)}R)` : ""}
+              {signed(rec.total_r)}R{rec.ci_low_r !== null && rec.ci_high_r !== null ? ` (95% range of a trade ${signed(rec.ci_low_r)}R to ${signed(rec.ci_high_r)}R)` : ""} ·{" "}
+              the account sizes it at <b className="num text-foreground">{data?.sizing.scale === 0 ? "nothing" : `${(data?.sizing.scale ?? 1).toFixed(2)}× risk`}</b>
+              {data?.sizing.why ? ` (${data.sizing.why})` : " (not measured either way yet)"}
             </>
           ) : "Every signal this strategy gave, on its own paper account."
         }

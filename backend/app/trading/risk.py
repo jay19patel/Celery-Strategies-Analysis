@@ -6,6 +6,9 @@ own broker's gate:
   reconciliation  a Delta account whose positions do not match the database takes no new entry.
   one per symbol  automatic entries hold at most one position per underlying per broker, across
                   every family: an option structure and a perpetual on BTC are one bet, not two.
+                  On paper, which measures every strategy, the unit is the strategy: each may hold
+                  an underlying once, and the two caps below bound them together. Delta keeps one
+                  per underlying: the exchange nets a symbol into one position.
   heat            the worst cases of a broker's open automatic positions, plus the new one, stay
                   within `MAX_HEAT_PCT` of its equity.
   one way         BTC and ETH move together: the worst cases of automatic positions pointing the
@@ -27,6 +30,12 @@ MAX_SAME_WAY_PCT = 3.0
 NEUTRAL_DELTA = 0.05  # a structure's net delta per lot under this is neither long nor short
 KILL_KEY = "risk:kill"
 AUTO_SOURCES = ("auto",)
+
+
+def per_strategy(broker: str) -> bool:
+    """Whether `broker` lets each strategy hold an underlying once (paper), or only one position
+    per underlying in all (Delta: its positions are netted per symbol, and reconciled that way)."""
+    return broker != "delta"
 
 
 def trading_day(tz: str, now: float | None = None) -> str:
@@ -110,13 +119,15 @@ def direction(net_delta_per_lot: float) -> int:
 
 def portfolio_refusal(
     held: list[Any], underlying: str, new_risk: float, equity: float, way: int = 0, ways: dict[str, int] | None = None,
+    strategy: str = "", by_strategy: bool = False,
 ) -> str:
     """Why an automatic entry on `underlying` risking `new_risk` and pointing `way` breaks the broker's
-    portfolio rules (one position per underlying, the heat cap, one way), or "". `held` is the
-    broker's open structures, `ways` their directions by id."""
+    portfolio rules (one position per underlying, or per strategy and underlying when `by_strategy`;
+    the heat cap; one way), or "". `held` is the broker's open structures, `ways` their directions by id."""
     auto = [st for st in held if st.source in AUTO_SOURCES]
-    if same := next((st for st in auto if st.underlying == underlying), None):
-        return f"already holds an automatic {underlying} position ({same.strategy}): one per underlying"
+    if same := next((st for st in auto if st.underlying == underlying and (not by_strategy or st.strategy == strategy)), None):
+        return (f"{strategy} already holds an automatic {underlying} position: one per strategy and underlying" if by_strategy
+                else f"already holds an automatic {underlying} position ({same.strategy}): one per underlying")
     heat = sum(worst_case(st) for st in auto) + max(0.0, new_risk)
     if equity <= 0 or 100 * heat / equity > MAX_HEAT_PCT:
         return f"open automatic risk would be {heat:,.2f}, over {MAX_HEAT_PCT:g}% of equity {equity:,.2f}"

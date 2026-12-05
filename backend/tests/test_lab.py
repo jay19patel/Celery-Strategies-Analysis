@@ -36,7 +36,7 @@ class Market:
 
 
 def strategy(name: str, trails: bool = True, hours: float = 24.0) -> Any:
-    return SimpleNamespace(name=name, trails=trails, max_hold_hours=hours)
+    return SimpleNamespace(name=name, trails=trails, max_hold_hours=hours, version=1)
 
 
 @pytest.fixture
@@ -252,6 +252,20 @@ async def test_a_strategys_detail_has_every_signal_with_its_why_and_its_account_
     assert newest["taken"] is False and "legs" in newest and "margin" in newest  # the full view
     assert Lab.detail("nobody", 1000.0, 30)["record"] is None  # a strategy with no trades is an empty page, not an error
 
+
+
+async def test_the_lab_moves_a_trailed_stop_to_break_even_after_the_fees_alone_as_the_guard_does(lab: tuple[Lab, Market]) -> None:
+    """A stop moved by the spread and funding too sits tighter than the account's, and closes a trade the account keeps."""
+    lb, m = lab
+    lb.perp(strategy("a"), "BTCUSD", "BTC", 1, Decision("buy", "x", entry=100.0, stop=99.0, target=110.0), 0.5, 1.0, 0.0005)  # 0.1% fees, 0.5% charged
+    m.books["BTCUSD"] = (None, None, 101.0)
+    await lb.check()  # +1R: the stop trails to break-even after the fees, 100.1 (after all the costs it would be 100.5)
+    m.books["BTCUSD"] = (None, None, 100.3)
+    await lb.check()
+    assert rows()["a"].status == "open"
+    m.books["BTCUSD"] = (None, None, 100.05)
+    await lb.check()
+    assert rows()["a"].status == "closed" and rows()["a"].exit_reason == "trailing stop"
 
 
 async def test_a_row_from_before_the_lab_sized_its_trades_counts_in_r_but_not_in_money(lab: tuple[Lab, Market]) -> None:

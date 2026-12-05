@@ -54,6 +54,8 @@ export interface StrategyInfo {
   /** the brokers its automatic entries go to */
   brokers: Broker[];
   record: StrategyRecord;
+  /** the multiple of the configured risk its entries get on paper, and why it is not 1 */
+  sizing: { scale: number; why: string };
   /** average fill against the price it decided on, in R; > 0 better than planned */
   slippage_r: number | null;
   latest: { strategy?: string; symbol?: string; bar_time?: number; at?: number; reason: string; decision?: DirectionalDecision | null }[];
@@ -1154,6 +1156,8 @@ export interface LabDetail {
   days: number;
   start: number;
   record: LabStrategy | null;
+  /** what the account sizes it at (`edge.scale` on its lab record) */
+  sizing: { scale: number; why: string };
   trades: LabTrade[];
 }
 

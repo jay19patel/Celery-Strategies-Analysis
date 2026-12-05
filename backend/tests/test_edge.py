@@ -90,43 +90,71 @@ def _closed(i: int, strategy: str, pnl: float, broker: str = "paper", source: st
         s.commit()
 
 
+def _lab(i: int, strategy: str, r: float, version: int = 1) -> None:
+    from app.core.db import session
+    from app.core.models import LabTrade
+
+    with session() as s:
+        s.add(LabTrade(id=f"lab-{strategy}-{version}-{i}", strategy=strategy, family="perp", underlying="BTC", direction=1, status="closed",
+                       opened_at=i, closed_at=i + 1.0, r=r, version=version))
+        s.commit()
+
+
+LOSER = [-1.0, 0.3, -0.8, -0.5]  # -0.5R a trade
+
+
 def test_a_changed_rule_is_not_sized_on_the_old_rules_record(env: Any) -> None:
     from app.strategies import registry
 
     current = registry.get("flow_breakout").version
     assert current > 1
     for i in range(40):
-        _closed(i, "flow_breakout", [-10.0, 3.0, -8.0, -5.0][i % 4], version=current - 1)  # the old rule lost
+        _lab(i, "flow_breakout", LOSER[i % 4], version=current - 1)  # the old rule lost
     assert env.trading.risk_scale("paper", "flow_breakout", 10_000.0) == (1.0, "")
     for i in range(40):
-        _closed(100 + i, "flow_breakout", [-10.0, 3.0, -8.0, -5.0][i % 4], version=current)
+        _lab(100 + i, "flow_breakout", LOSER[i % 4], version=current)
     assert env.trading.risk_scale("paper", "flow_breakout", 10_000.0)[0] == 0
 
 
-def test_automatic_sizing_reads_the_strategies_own_record_and_the_brokers_drawdown(env: Any) -> None:
+def test_paper_sizing_reads_the_strategies_lab_record_and_the_brokers_drawdown(env: Any) -> None:
     for i in range(40):
-        _closed(i, "key_level_rejection", [-10.0, 3.0, -8.0, -5.0][i % 4])  # -0.5R a trade
+        _lab(i, "key_level_rejection", LOSER[i % 4])  # every signal it gave, taken or not
+        _closed(i, "key_level_rejection", [-10.0, 3.0, -8.0, -5.0][i % 4])  # what the account lost on the ones it took
     x, why = env.trading.risk_scale("paper", "key_level_rejection", 10_000.0)
     assert x == 0 and "measured losing" in why
+    assert env.trading.record("supertrend")["verdict"] == "unproven"
     for i in range(5):
-        _closed(100 + i, "supertrend", 5.0, source="manual")  # a click is not the strategy's record
+        _closed(100 + i, "supertrend", 5.0, source="manual")  # a click is nobody's record
     assert env.trading.risk_scale("paper", "supertrend", 10_000.0) == (1.0, "")
     # the 175 the closed trades lost on net, against 1,000 now: about 15% below the peak
     x, why = env.trading.risk_scale("paper", "supertrend", 1_000.0)
     assert x == 0.5 and "below the equity peak" in why
 
 
+def test_a_strategy_proven_only_in_the_lab_is_sized_on_paper_and_never_on_real_money(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    for i in range(40):
+        _lab(i, "supertrend", [1.0, -0.5, 0.8, 0.6][i % 4])  # a measured edge, every signal of it in the lab
+    x, why = env.trading.risk_scale("paper", "supertrend", 10_000.0)
+    assert x > 1 and "measured edge" in why
+    monkeypatch.setattr(type(env.settings()), "is_real_money", property(lambda self: True))
+    x, why = env.trading.risk_scale("delta", "supertrend", 10_000.0)  # real money waits for the account's own proof
+    assert x == 0 and "not proven on paper" in why
+
+
 def test_losing_days_back_to_back_cool_the_account_off_and_a_day_without_trades_ends_the_streak() -> None:
     today = "2026-11-29"
     red = lambda *days: dict.fromkeys(days, -5.0)  # noqa: E731
-    assert edge.streak_scale({}, today) == (1.0, "")
-    assert edge.streak_scale({"2026-11-28": 4.0}, today)[0] == 1.0
-    assert edge.streak_scale(red("2026-11-28"), today)[0] == 0.5
-    assert edge.streak_scale(red("2026-11-28", "2026-11-27"), today)[0] == 0.25
-    x, why = edge.streak_scale(red("2026-11-28", "2026-11-27", "2026-11-26"), today)
+    one_r = 5.0  # a red day lost at least a full trade's risk
+    assert edge.streak_scale({}, today, one_r) == (1.0, "")
+    assert edge.streak_scale({"2026-11-28": 4.0}, today, one_r)[0] == 1.0
+    assert edge.streak_scale(red("2026-11-28"), today, one_r)[0] == 0.5
+    assert edge.streak_scale(red("2026-11-28", "2026-11-27"), today, one_r)[0] == 0.25
+    x, why = edge.streak_scale(red("2026-11-28", "2026-11-27", "2026-11-26"), today, one_r)
     assert x == 0 and "a day off" in why and "3 losing days" in why
-    assert edge.streak_scale(red("2026-11-27", "2026-11-26", "2026-11-25"), today)[0] == 1.0  # yesterday had no trade: the day off is over
-    assert edge.streak_scale(red("2026-11-28") | {"2026-11-27": 3.0}, today)[0] == 0.5  # a green day stops the count
+    assert edge.streak_scale(red("2026-11-27", "2026-11-26", "2026-11-25"), today, one_r)[0] == 1.0  # yesterday had no trade: the day off is over
+    assert edge.streak_scale(red("2026-11-28") | {"2026-11-27": 3.0}, today, one_r)[0] == 0.5  # a green day stops the count
+    flat = {"2026-11-28": -2.0, "2026-11-27": -3.0, "2026-11-26": -4.9}  # small losses are flat days, not a streak
+    assert edge.streak_scale(flat, today, one_r) == (1.0, "")
 
 
 def test_a_red_day_halves_the_next_sessions_automatic_risk_and_three_keep_it_out(env: Any) -> None:
@@ -135,11 +163,13 @@ def test_a_red_day_halves_the_next_sessions_automatic_risk_and_three_keep_it_out
     tz = env.settings().day_timezone
     noon = day_start(tz, trading_day(tz)) - 12 * 3600  # yesterday at noon
     assert env.trading.risk_scale("paper", "supertrend", 10_000.0) == (1.0, "")
-    _closed(0, "supertrend", -5.0, closed_at=noon)
+    _closed(9, "supertrend", -10.0, closed_at=noon)  # 0.1% of 10,000: a flat day, under the 50 one trade risks
+    assert env.trading.risk_scale("paper", "supertrend", 10_000.0) == (1.0, "")
+    _closed(0, "supertrend", -60.0, closed_at=noon)  # with this the day lost 70, over one trade's risk
     x, why = env.trading.risk_scale("paper", "supertrend", 10_000.0)
     assert x == 0.5 and "1 losing day" in why
-    _closed(1, "supertrend", -5.0, closed_at=noon - 86_400)
-    _closed(2, "supertrend", -5.0, closed_at=noon - 2 * 86_400)
+    _closed(1, "supertrend", -60.0, closed_at=noon - 86_400)
+    _closed(2, "supertrend", -60.0, closed_at=noon - 2 * 86_400)
     assert env.trading.risk_scale("paper", "supertrend", 10_000.0)[0] == 0
     _closed(3, "supertrend", -5.0, source="manual", broker="delta", closed_at=noon)  # another broker's day is its own
     assert env.trading.risk_scale("delta", "supertrend", 10_000.0)[0] != 0

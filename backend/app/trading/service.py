@@ -27,7 +27,7 @@ from app.analysis import resample
 from app.brokers.base import Broker, Fill, LegOrder
 from app.core.db import session
 from app.core.events import EventHub
-from app.core.models import Bar, Leg, OrderRecord, Structure
+from app.core.models import Bar, LabTrade, Leg, OrderRecord, Structure
 from app.errors import BrokerError, BrokerTimeout, NotFound, Refused
 from app.market.feed import MarketFeed
 from app.market.options import OPTION_SLIPPAGE, PERP_SLIPPAGE, PERPETUALS, UNDERLYING_OF
@@ -51,6 +51,7 @@ from app.trading.risk import (
     direction,
     halt_reason,
     kill_state,
+    per_strategy,
     portfolio_refusal,
     reconcile_reason,
     set_kill,
@@ -415,7 +416,7 @@ class TradingService:
             raise Refused(f"{broker}: cannot read the account, so no trade ({exc})") from exc
         self._check_drawdown(broker, account.equity)
         way = direction(sum(leg_sign(leg.side) * leg.ratio * (leg.delta or 0.0) for leg in plan.legs))
-        if source in AUTO_SOURCES and (why := portfolio_refusal(held, plan.underlying, unit_risk(assessment), account.equity, way, self._ways(held))):
+        if source in AUTO_SOURCES and (why := portfolio_refusal(held, plan.underlying, unit_risk(assessment), account.equity, way, self._ways(held), plan.strategy, per_strategy(broker))):
             raise Refused(f"{broker} {why}")
         need = assessment["analysis"]["margin"] + assessment["analysis"]["entry_fees"]
         if need > account.available:
@@ -533,8 +534,19 @@ class TradingService:
 
     @staticmethod
     def record(strategy: str) -> dict[str, Any]:
+        """What the strategy's lab trades have measured (`edge.measure`): every signal it gave, under its
+        current `version` (a changed rule earns its own record). It sizes paper entries: the account's own
+        trades are a subset of these, and the lab charges the spread and funding on top of the fees."""
+        with session() as db:
+            rs = db.exec(select(LabTrade.r).where(
+                LabTrade.strategy == strategy, col(LabTrade.r).is_not(None), func.coalesce(LabTrade.version, 1) == _version(strategy),
+            )).all()
+        return edge.measure([r for r in rs if r is not None])
+
+    @staticmethod
+    def account_record(strategy: str) -> dict[str, Any]:
         """What the strategy's automatic trades on every broker have measured (`edge.measure`), under
-        its current `version`: a changed rule earns its own record."""
+        its current `version`. It sizes real money: only what the account itself did counts there."""
         with session() as db:
             mine = db.exec(select(Structure.pnl, Structure.max_loss, Structure.margin).where(
                 Structure.strategy == strategy, Structure.source != "manual", Structure.status == "closed",
@@ -577,10 +589,11 @@ class TradingService:
             if closed_at:
                 day = trading_day(s.day_timezone, closed_at)
                 days[day] = days.get(day, 0.0) + (pnl or 0.0)
-        e, why_edge = edge.scale(self.record(strategy), s.risk_per_trade_pct, broker == "delta" and s.is_real_money)
+        real = broker == "delta" and s.is_real_money
+        e, why_edge = edge.scale(self.account_record(strategy) if real else self.record(strategy), s.risk_per_trade_pct, real)
         d, why_dd = edge.drawdown_scale(edge.drawdown(equity, [p or 0.0 for p, _ in closed]))
         v, why_vol = self.vol_scale(underlying) if underlying else (1.0, "")
-        k, why_streak = edge.streak_scale(days, trading_day(s.day_timezone))
+        k, why_streak = edge.streak_scale(days, trading_day(s.day_timezone), equity * s.risk_per_trade_pct / 100)
         return e * d * v * k, "; ".join(w for w in (why_edge, why_dd, why_vol, why_streak) if w)
 
     def _check_drawdown(self, broker: str, equity: float) -> None:
@@ -605,13 +618,16 @@ class TradingService:
             self.hub.publish("KillSwitch", f"every entry stopped: {reason}", "warning", reason=reason)
 
     async def gate_directional(
-        self, broker: str, symbol: str, side: str, qty: int, stop: float, target: float, source: str = "manual",
+        self, broker: str, symbol: str, side: str, qty: int, stop: float, target: float, source: str = "manual", strategy: str = "",
     ) -> tuple[Broker, float, float, float]:
         """The rules a position on the perpetual passes. Returns the broker, the price, the contract
         value and the broker's leverage."""
         s: Settings = self.settings()
         b, held = self._ready(broker, s)
-        if any(is_directional(st) and PERPETUALS[st.underlying] == symbol for st in held):
+        # Where each strategy may hold a symbol once (`per_strategy`), an automatic entry meets only its own
+        # strategy's position; a hand-made one, and every entry on Delta, meets any position on the symbol.
+        by_strategy = source in AUTO_SOURCES and per_strategy(broker)
+        if any(is_directional(st) and PERPETUALS[st.underlying] == symbol and not (by_strategy and st.source in AUTO_SOURCES and st.strategy != strategy) for st in held):
             raise Refused(f"{broker} already holds a {symbol} position: one per symbol")
         if not 1 <= qty <= s.max_lots:
             raise Refused(f"quantity must be 1 to {s.max_lots} contracts")
@@ -632,7 +648,7 @@ class TradingService:
         self._check_drawdown(broker, account.equity)
         underlying = UNDERLYING_OF[symbol]
         way = 1 if long else -1
-        if source in AUTO_SOURCES and (why := portfolio_refusal(held, underlying, abs(price - stop) * qty * cv, account.equity, way, self._ways(held))):
+        if source in AUTO_SOURCES and (why := portfolio_refusal(held, underlying, abs(price - stop) * qty * cv, account.equity, way, self._ways(held), strategy, per_strategy(broker))):
             raise Refused(f"{broker} {why}")
         margin = price * qty * cv / leverage
         if margin > account.available * TRADE_MARGIN_PCT / 100:
@@ -656,7 +672,7 @@ class TradingService:
             with session() as s:
                 if s.get(Structure, sid) is not None:
                     return self.structure(sid)
-            b, price, cv, leverage = await self.gate_directional(broker, symbol, side, qty, stop, target, source)
+            b, price, cv, leverage = await self.gate_directional(broker, symbol, side, qty, stop, target, source, strategy)
             now = time.time()
             st = Structure(
                 id=sid, broker=broker, underlying=underlying, strategy=strategy, strategy_version=_version(strategy),

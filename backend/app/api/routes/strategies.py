@@ -12,6 +12,7 @@ from app.api.deps import EngineDep
 from app.errors import BrokerError, NotFound
 from app.market.options import PERPETUALS
 from app.strategies import registry
+from app.trading import edge
 from app.trading.autotrader import MIN_SCORE
 
 router = APIRouter(tags=["strategies"])
@@ -46,7 +47,8 @@ def strategies(engine: EngineDep) -> dict[str, Any]:
         out.append(row | {
             "underlyings_on": [u for u in s.underlyings if s.strategy_on(name, u)],
             "brokers": s.strategy_brokers(name),
-            "record": engine.trading.record(name),  # what sizes it: its current version's automatic trades
+            "record": (record := engine.trading.record(name)),  # what sizes it on paper: its lab trades, current version
+            "sizing": dict(zip(("scale", "why"), edge.scale(record, s.risk_per_trade_pct, False), strict=True)),
             "slippage_r": engine.trading.slippage_record(name),
             "latest": engine.runner.latest_for(name) if row["family"] == "perp" else [
                 d for u, d in engine.auto.latest.items() if u in s.underlyings

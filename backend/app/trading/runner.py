@@ -6,11 +6,12 @@ lookback reaches further back than the base is folded from the stored 15m series
 each enabled strategy once per new closed bar. Late is stale: a bar that closed more than one bar
 ago (the engine was down) is skipped, not traded.
 
-There is one position per symbol per broker, so strategies firing on the same bar compete for one
-slot. The strategy with the best measured expectancy takes it (once it has `edge.MIN_TRADES` trades;
-an unmeasured one counts as zero), then the best reward-to-risk after costs — a far target is not an
-edge by itself — and the rest are refused by name: first-come would hand the slot to whichever
-strategy runs on the faster bar, not the one with the better trade.
+On paper each strategy holds a symbol once, so strategies firing on the same bar each trade it, the
+portfolio caps (`risk.py`) bounding them together. Delta nets a symbol into one position, so there they
+compete for it: the strategy with the best measured expectancy takes it (once it has `edge.MIN_TRADES`
+trades; an unmeasured one counts as zero), then the best reward-to-risk after costs — a far target is
+not an edge by itself — and the gate refuses the rest by name. Either way they are tried in that order:
+first-come would favour whichever strategy runs on the faster bar, not the one with the better trade.
 
 Each strategy sets its own stop and target. The size comes from the stop: the position whose loss
 there is `risk_per_trade_pct` of that broker's equity (`TradingService.perp_size`).
@@ -185,7 +186,9 @@ class StrategyRunner:
         return rate * max(1.0, math.ceil(hold_hours / FUNDING_HOURS))
 
     async def _trade(self, underlying: str, symbol: str, fired: list[tuple[Strategy, Decision, int]], s: Settings) -> str:
-        """The best signal on this symbol gets the slot; every other one is refused by name."""
+        """Every signal on this symbol goes to the gate, the best first (measured expectancy, then reward:risk):
+        each strategy holds the symbol once on paper, and the portfolio caps bound them together. On Delta a
+        symbol is one position, so the best signal gets it and the gate refuses the rest by name."""
         fee = 2 * self.trading.desk.cached_fee(symbol).taker * 100
         measured = {f[0].name: self.trading.record(f[0].name) for f in fired}
 
@@ -200,14 +203,12 @@ class StrategyRunner:
             return float(m["expectancy_r"] or 0.0) if m["trades_r"] >= MIN_TRADES else 0.0
 
         fired.sort(key=lambda f: (expectancy(f), edge(f)), reverse=True)
-        best_strategy, best, bar_time = fired[0]
-        best_name = best_strategy.name
-        # A signal that does not trade is shown live and not stored: only opens and errors are kept.
-        for other in fired[1:]:
-            strategy, decision, bt = other
-            self._readout(strategy.name, symbol, bt, decision,
-                          f"{decision.reason} — {best_strategy.label} had the better trade ({edge(fired[0]):.2f}:1 against {edge(other):.2f}:1)")
+        return "; ".join([await self._enter(strategy, decision, bar_time, underlying, symbol, s) for strategy, decision, bar_time in fired])
 
+    async def _enter(self, best_strategy: Strategy, best: Decision, bar_time: int, underlying: str, symbol: str, s: Settings) -> str:
+        """One strategy's signal through every broker it trades on. A signal that does not trade is shown
+        live and not stored: only opens and errors are kept."""
+        best_name = best_strategy.name
         auto_on = [b for b in s.active_brokers if s.auto_on(b)]
         allowed = s.strategy_brokers(best_name)
         orders: dict[str, Any] = {}

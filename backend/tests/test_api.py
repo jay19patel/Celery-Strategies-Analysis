@@ -288,3 +288,4 @@ def test_the_lab_strategy_route_returns_the_detail(client: TestClient) -> None:
     demo.seed()
     body = client.get("/api/lab/demo_trend_breakout?days=30").json()
     assert body["record"]["trades"] > 30 and body["trades"][0]["reason"]
+    assert set(body["sizing"]) == {"scale", "why"} and body["sizing"]["scale"] >= 0  # what the account sizes it at, and why

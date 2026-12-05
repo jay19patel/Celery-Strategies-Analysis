@@ -28,8 +28,9 @@ A drawdown from the broker's equity peak halves the risk at `DRAWDOWN_HALVE` and
 cannot trade cannot make anything back, and the daily loss limit is what halts a bad day.
 
 Losing days back to back cool the account off on their own (`streak_scale`): the session after a red
-day trades half the risk, after two a quarter, and after three it stays out for the day. Accounts
-are lost to the loss that follows a loss more often than to one large one.
+day trades half the risk, after two a quarter, and after three it stays out for the day. A red day is
+one that lost at least a full trade's risk: a few cents of net loss is a flat day, not a streak.
+Accounts are lost to the loss that follows a loss more often than to one large one.
 Pure: trades in, numbers out.
 """
 
@@ -149,13 +150,14 @@ def vol_scale(daily_closes: Sequence[float]) -> tuple[float, str]:
     return 1.0, ""
 
 
-def streak_scale(day_pnls: Mapping[str, float], today: str) -> tuple[float, str]:
-    """The risk after the days just before `today` (a trading day, "YYYY-MM-DD") closed red back to back.
-    A day with no closed trade, the day off after three included, ends the streak."""
+def streak_scale(day_pnls: Mapping[str, float], today: str, red_loss: float) -> tuple[float, str]:
+    """The risk after the days just before `today` (a trading day, "YYYY-MM-DD") closed red back to back,
+    a red day being one that lost at least `red_loss` (a full trade's risk, in money). A day with no closed
+    trade, the day off after three included, ends the streak."""
     run, day = 0, date.fromisoformat(today)
     while run < len(STREAK_SCALE) - 1:
         day -= timedelta(days=1)
-        if day_pnls.get(day.isoformat(), 0.0) >= 0:
+        if (pnl := day_pnls.get(day.isoformat())) is None or pnl > -red_loss:
             break
         run += 1
     if not run:

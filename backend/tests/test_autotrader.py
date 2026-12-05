@@ -102,12 +102,11 @@ async def test_lots_never_exceed_what_the_thinnest_leg_shows(env: Any) -> None:
     assert st.qty == d["orders"]["paper"]["qty"] == 2
 
 
-async def test_a_broker_with_no_room_opens_nothing_but_the_strategies_are_still_evaluated_for_the_lab(env: Any) -> None:
-    auto = make(env)
-    await auto.decide("BTC", ["paper"])
+async def test_a_strategy_whose_slot_is_taken_opens_nothing_but_is_still_evaluated_for_the_lab(env: Any) -> None:
+    first = (await (auto := make(env)).decide("BTC", ["paper"]))["strategy"]
     d = await auto.decide("BTC", ["paper"])
-    assert d["action"] == "skip" and "no room" in d["reason"] and d["id"] is None
-    assert d["candidates"] and len(AutoTrader.decisions()) == 1
+    status = {c["strategy"]: c.get("status", "") for c in d["candidates"]}
+    assert status[first].startswith("no room") and d["strategy"] != first  # never the same strategy twice on an underlying
 
     lab = lab_trades()
     assert lab and any(t["taken"] for t in lab)  # the first pass's pick, which the account opened
@@ -126,18 +125,20 @@ async def test_the_lab_trades_every_structure_on_its_own_account_even_when_no_br
     assert any(t["qty"] > 0 for t in trades) and all(t["risk_cash"] <= budget + 1e-9 for t in trades)  # each on its own 1,000
 
 
-async def test_an_automatic_perpetual_position_takes_the_underlyings_one_slot(env: Any) -> None:
-    """One automatic position per underlying, across every family: a BTC short and a BTC condor
-    are one bet on BTC, not two. A dashboard ticket is the user's own and takes no slot."""
+async def test_an_automatic_position_takes_its_own_strategys_slot_on_the_underlying_and_no_ones_else(env: Any) -> None:
+    """On paper each strategy holds an underlying once; another strategy's position, a perpetual's included,
+    takes nothing from it. On Delta any position holds the underlying."""
     auto = make(env)
-    await env.trading.open_directional("paper", "BTC", "buy", 1, 79_500, 81_000, "manual", "manual", "req-perp-manual", "")
+    await env.trading.open_directional("paper", "BTC", "buy", 1, 79_500, 81_000, "supertrend", "auto", "req-perp-auto", "")
     d = await auto.decide("BTC", ["paper"])
     assert d["action"] == "open", d["reason"]
 
     again = await auto.decide("BTC", ["paper"])
-    assert again["action"] == "skip" and "no room" in again["reason"] and "automatic BTC position" in again["reason"]
-    assert again["id"] is None and len(AutoTrader.decisions()) == 1  # a skip before any broker is not stored
-    assert "no room" in auto.latest["BTC"]["reason"]  # ...but its reason is still shown live
+    taken = {c["strategy"]: c.get("status", "") for c in again["candidates"]}[d["strategy"]]
+    assert taken.startswith("no room") and "automatic BTC position" in taken  # its slot, shown live and not stored
+    assert again["strategy"] != d["strategy"]
+    assert AutoTrader._room("paper", "BTC", d["strategy"]) and not AutoTrader._room("paper", "BTC", "a_strategy_that_holds_nothing")
+    assert AutoTrader._room("delta", "BTC", "a_strategy_that_holds_nothing") == ""  # nothing is held on delta yet
 
 
 async def test_a_strategy_not_switched_to_live_never_reaches_delta(env: Any) -> None:
