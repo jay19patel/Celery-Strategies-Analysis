@@ -17,7 +17,7 @@ Two independent apps:
 
 **Paper is active and auto-trading by default. Delta is opt-in, on demo by default, and its
 auto-trading is off at every engine start; a strategy reaches Delta only with its own `live` switch, paper only with its `paper` switch (off: lab only).**
-Runtime settings (39) live in SQLite and are edited on the Settings page; each strategy's
+Runtime settings (40) live in SQLite and are edited on the Settings page; each strategy's
 own numbers are its `Params`, edited on the Strategies page. `.env` holds only process bootstrap (and
 LLM provider keys as a fallback to the ones saved on the Settings page). No Celery, Redis or Postgres: one process, one writer (`docs/review/04_target_architecture.md`).
 
@@ -141,6 +141,8 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
     or still losing on average after 50, gets nothing; one proven winning — with at least 5 losses
     in its record — a quarter Kelly on the low end of the range (1-2x); and on Delta live anything
     not yet proven on paper gets nothing.
+    With `margin_per_trade_pct` a perpetual is sized on the capital it takes (that share of equity as margin),
+    a stop costing at most 2% of equity; options keep the risk sizing.
     The underlying's 30-day realised volatility in the top 20% of its year halves the risk.
     Losing days back to back cool it off (`edge.streak_scale`): the session after a red day trades half
     the risk, after two a quarter, after three none; a red day lost at least one trade's risk (a

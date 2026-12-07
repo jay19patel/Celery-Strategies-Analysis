@@ -529,3 +529,20 @@ async def test_a_lab_that_fails_never_costs_the_account_its_entry(perp: Any, mon
 
     monkeypatch.setattr(runner.lab, "perp", broken)
     assert "opened" in await runner._symbol("BTC", s) and not lab_trades()
+
+
+def test_a_margin_target_sizes_a_perpetual_on_the_capital_it_uses_and_a_wide_stop_still_shrinks_it() -> None:
+    from types import SimpleNamespace
+
+    from app.settings import Settings
+    from app.trading.service import TradingService
+
+    def size(stop: float, available: float = 1_000.0, **settings: Any) -> int:
+        cfg = Settings(**({"risk_per_trade_pct": 0.5, "max_lots": 1_000} | settings))
+        return TradingService.perp_size(SimpleNamespace(settings=lambda: cfg), 1_000.0, available, 100.0, stop, 1.0, 0.0, 10.0)
+
+    assert size(99.0) == 5  # off: the loss at a 1% stop is 0.5% of 1,000
+    assert size(99.0, margin_per_trade_pct=20) == 20  # on: 20 contracts of 100 at 10x is 200 of margin, 20% of equity
+    assert size(95.0, margin_per_trade_pct=20) == 4  # a 5% stop may cost only 2% of equity: 20 / 5, a fifth of the margin target
+    assert size(99.0, margin_per_trade_pct=20, max_lots=10) == 10  # the fat-finger cap still binds
+    assert size(99.0, available=400.0, margin_per_trade_pct=20) == 10  # and a position never takes over a quarter of what is free

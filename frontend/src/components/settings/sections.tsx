@@ -252,6 +252,7 @@ export function RiskTab() {
       >
         <FieldGrid>
           <NumberField name="risk_per_trade_pct" label="Risk per automatic entry (% of equity)" hint="Its worst case: the stop, or the wings." />
+          <NumberField name="margin_per_trade_pct" label="Margin per perpetual entry (% of equity)" hint="0 sizes on risk alone. Otherwise each perpetual trade takes this much margin; a wide stop shrinks it so one stop never costs over 2% of equity. Options keep the risk sizing." />
           <NumberField name="daily_loss_limit_pct" label="Daily loss limit (% of equity)" hint="Closes that broker's positions for the day. 0 is off." />
           <NumberField name="max_drawdown_pct" label="Stop everything at a drawdown of (%)" hint="From the equity peak. Every entry stops until you resume it. 0 is off." />
         </FieldGrid>

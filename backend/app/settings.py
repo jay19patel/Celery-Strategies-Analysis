@@ -81,6 +81,7 @@ class Settings(BaseModel):
 
     # -- risk ------------------------------------------------------------------------------
     risk_per_trade_pct: float = Field(0.5, ge=0.1, le=5)  # worst case of one automatic entry, % of equity
+    margin_per_trade_pct: float = Field(0.0, ge=0, le=50)  # a perpetual entry's margin, % of equity; 0 sizes on risk_per_trade_pct alone
     daily_loss_limit_pct: float = Field(5.0, ge=0, le=100)  # 0 = off
     # Equity this far below its peak stops every entry on every broker until resumed by hand. 0 = off.
     max_drawdown_pct: float = Field(25.0, ge=0, le=90)

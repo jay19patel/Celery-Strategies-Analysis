@@ -73,6 +73,7 @@ PERP_ENTRY_SLACK = 0.002
 # 0.25R so an exchange-held stop is not re-placed on every tick. It only ever tightens.
 TRAIL_START_R, TRAIL_DISTANCE_R, TRAIL_STEP_R = 1.0, 1.0, 0.25
 PERP_CLOSE_SLACK = 0.01
+MARGIN_TARGET_MAX_RISK_PCT = 2.0  # with a margin target, the most one stop may cost, % of equity: a wide stop buys a smaller position
 VOL_BARS = 366 * 96  # a year of 15m bars, the stored series' whole depth
 TRADE_MARGIN_PCT = 25.0  # the most of the available margin one perpetual position may take
 
@@ -523,12 +524,17 @@ class TradingService:
     ) -> int:
         """Contracts whose loss at the strategy's stop, fees both ways included, is `risk_per_trade_pct`
         of equity — a wider stop buys a smaller position, never a bigger loss — and whose margin at the
-        broker's `leverage` fits `TRADE_MARGIN_PCT` of what is available."""
+        broker's `leverage` fits `TRADE_MARGIN_PCT` of what is available. With `margin_per_trade_pct` the
+        target is the capital used instead: that share of equity as margin, held to a stop that costs at
+        most `MARGIN_TARGET_MAX_RISK_PCT` of it."""
         s: Settings = self.settings()
         per_contract = abs(entry - stop) * contract_value + 2 * fee_rate * entry * contract_value
         if per_contract <= 0 or entry <= 0:
             return 0
         by_risk = math.floor(equity * s.risk_per_trade_pct / 100 / per_contract)
+        if s.margin_per_trade_pct:
+            by_risk = min(math.floor(equity * s.margin_per_trade_pct / 100 * leverage / (entry * contract_value)),
+                          math.floor(equity * MARGIN_TARGET_MAX_RISK_PCT / 100 / per_contract))
         by_margin = math.floor(available * TRADE_MARGIN_PCT / 100 * leverage / (entry * contract_value))
         return max(0, min(by_risk, by_margin, s.max_lots))
 
