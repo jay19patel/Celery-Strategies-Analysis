@@ -1,4 +1,4 @@
-"""The option buyers: each buys only when the option is cheap at realised volatility, with the trend."""
+"""The option buyer: it buys only when the option is cheap at realised volatility, with the trend."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from app.errors import Refused
 from app.settings import StrategyConfig
 from app.strategies.base import OptionContext
 from app.strategies.expiry_hero import ExpiryHero
-from app.strategies.long_option import LongOption
 from app.trading.autotrader import AutoTrader
 from app.trading.guard import Guard
 from tests.conftest import load_quotes
@@ -30,22 +29,6 @@ def ctx(direction: float, floor: float, hours: float) -> OptionContext:
                          {"floor": floor, "reference": floor}, lambda price: 0.0, 100.0)
 
 
-def test_long_option_buys_with_a_strong_trend_and_cheap_iv_and_waits_without_one() -> None:
-    lo = LongOption()
-    assert lo.score({"direction": 0.6, "metrics": METRICS})[0] >= 60
-    assert lo.score({"direction": 0.1, "metrics": METRICS})[0] < 60
-    rich = METRICS | {"vol_premium_floor": 0.10}  # IV well above what the market moves: a buyer overpays
-    assert lo.score({"direction": 0.6, "metrics": rich})[0] < 60
-    c = ctx(0.6, 0.5, 20)
-    plan = lo.build(c, c.quotes[0].expiry)
-    assert plan is not None and [(leg.kind, leg.side) for leg in plan.legs] == [("call", "buy")]
-    down = ctx(-0.6, 0.5, 20)
-    assert lo.build(down, down.quotes[0].expiry).legs[0].kind == "put"  # type: ignore[union-attr]
-    flat = ctx(0.1, 0.5, 20)
-    with pytest.raises(Refused, match="weaker"):
-        lo.build(flat, flat.quotes[0].expiry)
-
-
 def test_expiry_hero_buys_an_otm_option_only_under_its_fair_value() -> None:
     hero = ExpiryHero()
     c = ctx(0.5, 2.0, 3)  # the market moving far more than its IV: OTM calls are cheap
@@ -59,15 +42,16 @@ def test_expiry_hero_buys_an_otm_option_only_under_its_fair_value() -> None:
 
 
 async def test_the_auto_trader_buys_a_cheap_option_and_holds_it_without_a_premium_stop(env: Any) -> None:
-    env.configure(max_spread_pct=100, strategies={"long_option": StrategyConfig(enabled=True)} | {
-        n: StrategyConfig(enabled=False) for n in ("iron_condor", "iron_butterfly", "bull_put_spread", "bear_call_spread", "expiry_decay")
+    env.feed.load(3)  # inside the hero's last hours before expiry
+    env.configure(max_spread_pct=100, strategies={"expiry_hero": StrategyConfig(enabled=True)} | {
+        n: StrategyConfig(enabled=False) for n in ("iron_condor", "iron_butterfly", "bull_put_spread", "bear_call_spread")
     })
     env.desk.read_regime = lambda u, e: {"direction": 0.7, "metrics": METRICS, "label": "trending up", "gamma": None}  # type: ignore[method-assign]
     env.desk.realised = lambda u: {"reference": 3.0, "floor": 3.0, "forecast_24h": None}  # type: ignore[method-assign]
     d = await AutoTrader(env.desk, env.trading, env.settings, env.hub).decide("BTC", ["paper"])
     assert d["action"] == "open", d["reason"]
     with session() as s:
-        [st] = s.exec(select(Structure).where(Structure.strategy == "long_option")).all()
+        [st] = s.exec(select(Structure).where(Structure.strategy == "expiry_hero")).all()
     assert st.entry_cash < 0 and st.max_loss is not None and st.take_profit_pct == 100 and st.stop_loss_pct == 100
     soon = time.time()
     st.expiry = soon + 30 * 60  # inside the time exit a seller would get
@@ -75,10 +59,11 @@ async def test_the_auto_trader_buys_a_cheap_option_and_holds_it_without_a_premiu
 
 
 async def test_the_auto_trader_refuses_a_buy_when_options_are_dear(env: Any) -> None:
-    env.configure(max_spread_pct=100, strategies={"long_option": StrategyConfig(enabled=True)} | {
-        n: StrategyConfig(enabled=False) for n in ("iron_condor", "iron_butterfly", "bull_put_spread", "bear_call_spread", "expiry_decay")
+    env.feed.load(3)  # inside the hero's last hours before expiry
+    env.configure(max_spread_pct=100, strategies={"expiry_hero": StrategyConfig(enabled=True)} | {
+        n: StrategyConfig(enabled=False) for n in ("iron_condor", "iron_butterfly", "bull_put_spread", "bear_call_spread")
     })
     env.desk.read_regime = lambda u, e: {"direction": 0.7, "metrics": METRICS, "label": "trending up", "gamma": None}  # type: ignore[method-assign]
     env.desk.realised = lambda u: {"reference": 0.01, "floor": 0.01, "forecast_24h": None}  # type: ignore[method-assign]
     d = await AutoTrader(env.desk, env.trading, env.settings, env.hub).decide("BTC", ["paper"])
-    assert d["action"] == "skip" and "edge at realised vol" in d["reason"]
+    assert d["action"] == "skip" and "fair value" in d["reason"]

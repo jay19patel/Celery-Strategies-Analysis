@@ -293,8 +293,6 @@ def _migrate(values: dict[str, Any]) -> dict[str, Any]:
     from app.strategies import registry
 
     on = set(values.get("directional_strategies") or []) | set(values.get("auto_strategies") or [])
-    if values.get("zh_enabled"):
-        on.add("expiry_decay")  # the decay spread rode on the zero-hero switch
     symbols = values.get("strategy_symbols") or {}
     out: dict[str, Any] = {}
     for name in registry.names():

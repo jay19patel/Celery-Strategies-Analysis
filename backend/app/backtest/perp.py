@@ -24,7 +24,7 @@ Two guards against fooling yourself, both from `--grid`:
              best of `trials` strategies with no edge at all. Count every rule ever tried, not only
              this grid (`--trials`): the best of twenty random rules looks like an edge.
 
-    python -m app.backtest.perp supertrend --underlying BTC
+    python -m app.backtest.perp trend_4h_short --underlying BTC
     python -m app.backtest.perp breakout_4h_long --grid '{"channel": [40, 55, 70], "stop_atr": [1.5, 2, 3]}' --trials 25
 """
 

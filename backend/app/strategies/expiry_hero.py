@@ -22,9 +22,9 @@ from app.market import options as chain
 from app.options.pricing import bs_price
 from app.options.strategies import Plan, build_plan
 from app.strategies.base import OptionContext, OptionStrategy, Params
-from app.strategies.long_option import BUYER_CHECKS
 
-SCORE = 60  # the edge scan is the gate, as for the expiry decay spread: it enters at the auto-trader's bar
+BUYER_CHECKS = ("liquidity", "edge at realised vol", "risk")
+SCORE = 60  # the edge scan is the gate: it enters at the auto-trader's bar
 
 
 class HeroParams(Params):

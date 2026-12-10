@@ -103,41 +103,41 @@ def _lab(i: int, strategy: str, r: float, version: int = 1) -> None:
 LOSER = [-1.0, 0.3, -0.8, -0.5]  # -0.5R a trade
 
 
-def test_a_changed_rule_is_not_sized_on_the_old_rules_record(env: Any) -> None:
+def test_a_changed_rule_is_not_sized_on_the_old_rules_record(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.strategies import registry
 
-    current = registry.get("flow_breakout").version
-    assert current > 1
+    monkeypatch.setattr(registry.get("trend_4h_short"), "version", 2)
+    current = 2
     for i in range(40):
-        _lab(i, "flow_breakout", LOSER[i % 4], version=current - 1)  # the old rule lost
-    assert env.trading.risk_scale("paper", "flow_breakout", 10_000.0) == (1.0, "")
+        _lab(i, "trend_4h_short", LOSER[i % 4], version=current - 1)  # the old rule lost
+    assert env.trading.risk_scale("paper", "trend_4h_short", 10_000.0) == (1.0, "")
     for i in range(40):
-        _lab(100 + i, "flow_breakout", LOSER[i % 4], version=current)
-    assert env.trading.risk_scale("paper", "flow_breakout", 10_000.0)[0] == 0
+        _lab(100 + i, "trend_4h_short", LOSER[i % 4], version=current)
+    assert env.trading.risk_scale("paper", "trend_4h_short", 10_000.0)[0] == 0
 
 
 def test_paper_sizing_reads_the_strategies_lab_record_and_the_brokers_drawdown(env: Any) -> None:
     for i in range(40):
-        _lab(i, "key_level_rejection", LOSER[i % 4])  # every signal it gave, taken or not
-        _closed(i, "key_level_rejection", [-10.0, 3.0, -8.0, -5.0][i % 4])  # what the account lost on the ones it took
-    x, why = env.trading.risk_scale("paper", "key_level_rejection", 10_000.0)
+        _lab(i, "breakout_4h_long", LOSER[i % 4])  # every signal it gave, taken or not
+        _closed(i, "breakout_4h_long", [-10.0, 3.0, -8.0, -5.0][i % 4])  # what the account lost on the ones it took
+    x, why = env.trading.risk_scale("paper", "breakout_4h_long", 10_000.0)
     assert x == 0 and "measured losing" in why
-    assert env.trading.record("supertrend")["verdict"] == "unproven"
+    assert env.trading.record("trend_4h_short")["verdict"] == "unproven"
     for i in range(5):
-        _closed(100 + i, "supertrend", 5.0, source="manual")  # a click is nobody's record
-    assert env.trading.risk_scale("paper", "supertrend", 10_000.0) == (1.0, "")
+        _closed(100 + i, "trend_4h_short", 5.0, source="manual")  # a click is nobody's record
+    assert env.trading.risk_scale("paper", "trend_4h_short", 10_000.0) == (1.0, "")
     # the 175 the closed trades lost on net, against 1,000 now: about 15% below the peak
-    x, why = env.trading.risk_scale("paper", "supertrend", 1_000.0)
+    x, why = env.trading.risk_scale("paper", "trend_4h_short", 1_000.0)
     assert x == 0.5 and "below the equity peak" in why
 
 
 def test_a_strategy_proven_only_in_the_lab_is_sized_on_paper_and_never_on_real_money(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     for i in range(40):
-        _lab(i, "supertrend", [1.0, -0.5, 0.8, 0.6][i % 4])  # a measured edge, every signal of it in the lab
-    x, why = env.trading.risk_scale("paper", "supertrend", 10_000.0)
+        _lab(i, "trend_4h_short", [1.0, -0.5, 0.8, 0.6][i % 4])  # a measured edge, every signal of it in the lab
+    x, why = env.trading.risk_scale("paper", "trend_4h_short", 10_000.0)
     assert x > 1 and "measured edge" in why
     monkeypatch.setattr(type(env.settings()), "is_real_money", property(lambda self: True))
-    x, why = env.trading.risk_scale("delta", "supertrend", 10_000.0)  # real money waits for the account's own proof
+    x, why = env.trading.risk_scale("delta", "trend_4h_short", 10_000.0)  # real money waits for the account's own proof
     assert x == 0 and "not proven on paper" in why
 
 
@@ -162,17 +162,17 @@ def test_a_red_day_halves_the_next_sessions_automatic_risk_and_three_keep_it_out
 
     tz = env.settings().day_timezone
     noon = day_start(tz, trading_day(tz)) - 12 * 3600  # yesterday at noon
-    assert env.trading.risk_scale("paper", "supertrend", 10_000.0) == (1.0, "")
-    _closed(9, "supertrend", -10.0, closed_at=noon)  # 0.1% of 10,000: a flat day, under the 50 one trade risks
-    assert env.trading.risk_scale("paper", "supertrend", 10_000.0) == (1.0, "")
-    _closed(0, "supertrend", -60.0, closed_at=noon)  # with this the day lost 70, over one trade's risk
-    x, why = env.trading.risk_scale("paper", "supertrend", 10_000.0)
+    assert env.trading.risk_scale("paper", "trend_4h_short", 10_000.0) == (1.0, "")
+    _closed(9, "trend_4h_short", -10.0, closed_at=noon)  # 0.1% of 10,000: a flat day, under the 50 one trade risks
+    assert env.trading.risk_scale("paper", "trend_4h_short", 10_000.0) == (1.0, "")
+    _closed(0, "trend_4h_short", -60.0, closed_at=noon)  # with this the day lost 70, over one trade's risk
+    x, why = env.trading.risk_scale("paper", "trend_4h_short", 10_000.0)
     assert x == 0.5 and "1 losing day" in why
-    _closed(1, "supertrend", -60.0, closed_at=noon - 86_400)
-    _closed(2, "supertrend", -60.0, closed_at=noon - 2 * 86_400)
-    assert env.trading.risk_scale("paper", "supertrend", 10_000.0)[0] == 0
-    _closed(3, "supertrend", -5.0, source="manual", broker="delta", closed_at=noon)  # another broker's day is its own
-    assert env.trading.risk_scale("delta", "supertrend", 10_000.0)[0] != 0
+    _closed(1, "trend_4h_short", -60.0, closed_at=noon - 86_400)
+    _closed(2, "trend_4h_short", -60.0, closed_at=noon - 2 * 86_400)
+    assert env.trading.risk_scale("paper", "trend_4h_short", 10_000.0)[0] == 0
+    _closed(3, "trend_4h_short", -5.0, source="manual", broker="delta", closed_at=noon)  # another broker's day is its own
+    assert env.trading.risk_scale("delta", "trend_4h_short", 10_000.0)[0] != 0
 
 
 def test_the_paper_demo_shows_on_performance_and_leaves_the_accounts_sizing_and_its_real_trades_alone(env: Any) -> None:
@@ -180,14 +180,14 @@ def test_the_paper_demo_shows_on_performance_and_leaves_the_accounts_sizing_and_
     from app.core.db import session
     from app.core.models import Leg, Structure
 
-    _closed(0, "supertrend", 5.0)  # a real trade
+    _closed(0, "trend_4h_short", 5.0)  # a real trade
     _, paper = demo.seed()
     stats = env.trading.stats("paper")
     assert stats["overall"]["trades"] == paper + 1 and stats["overall"]["max_drawdown"] >= 0
-    assert env.trading.risk_scale("paper", "supertrend", 1_000.0 + stats["overall"]["pnl"]) == (1.0, "")  # no drawdown, no losing days
+    assert env.trading.risk_scale("paper", "trend_4h_short", 1_000.0 + stats["overall"]["pnl"]) == (1.0, "")  # no drawdown, no losing days
     assert env.trading.drawdown_breach("paper", 1_000.0 + stats["overall"]["pnl"]) == ""
     with session() as s:
-        demo_trades = s.exec(select(Structure).where(Structure.id != "supertrend-0")).all()
+        demo_trades = s.exec(select(Structure).where(Structure.id != "trend_4h_short-0")).all()
         pnls = [st.pnl or 0.0 for st in sorted(demo_trades, key=lambda st: st.closed_at or 0)]
     assert all((st.closed_at or 0) < time.time() - 4.5 * 86_400 for st in demo_trades)  # none in the losing-day rule's three days
     running = [sum(pnls[: i + 1]) for i in range(len(pnls))]
@@ -196,4 +196,4 @@ def test_the_paper_demo_shows_on_performance_and_leaves_the_accounts_sizing_and_
     assert view and view[0]["legs"] and view[0]["pnl"] == pytest.approx(view[0]["entry_cash"] + view[0]["exit_cash"] - view[0]["fees"])
     demo.clear()
     with session() as s:
-        assert [st.id for st in s.exec(select(Structure)).all()] == ["supertrend-0"] and not s.exec(select(Leg)).all()
+        assert [st.id for st in s.exec(select(Structure)).all()] == ["trend_4h_short-0"] and not s.exec(select(Leg)).all()

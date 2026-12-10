@@ -111,7 +111,7 @@ def test_every_strategy_is_listed_with_its_form_and_switched_on_its_own(client: 
     login(client)
     assert client.patch("/api/settings", json={"changes": {"underlyings": ["BTC", "ETH"]}}).status_code == 200
     rows = {r["name"]: r for r in client.get("/api/strategies").json()["strategies"]}
-    assert {"iron_condor", "trend_4h_short", "expiry_decay"} <= set(rows) and "zero_hero" not in rows and "supertrend" in rows
+    assert {"iron_condor", "trend_4h_short", "expiry_hero"} <= set(rows) and "zero_hero" not in rows
     condor = rows["iron_condor"]
     assert condor["family"] == "options" and "short_delta" in condor["schema"]["properties"]
     assert condor["params"]["short_delta"] == 0.18 and condor["underlyings_on"] == ["BTC", "ETH"]

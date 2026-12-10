@@ -100,7 +100,7 @@ def db(tmp_path: Path) -> None:
 @pytest.fixture
 def env() -> SimpleNamespace:
     """A desk and a trading service over the fake feed, with paper as the only broker."""
-    holder = {"s": Settings()}
+    holder = {"s": Settings(event_times=[])}  # the default lists a real date: a test on that day would meet it
     feed = FakeFeed()
     hub = EventHub()
     desk = Desk(feed, lambda: holder["s"])

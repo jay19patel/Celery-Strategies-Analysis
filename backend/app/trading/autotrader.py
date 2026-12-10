@@ -46,7 +46,7 @@ INTERVAL_MINUTES = 15
 MIN_SCORE = 60  # the regime fit a strategy needs before it is built
 MAX_CANDIDATES = 3
 # The least expected value after fees, per unit of the worst case, worth the account's one slot on an
-# underlying: an expiry decay spread risking 20 for an expected 0.2 is not worth holding it.
+# underlying: a spread risking 20 for an expected 0.2 is not worth holding it.
 MIN_EDGE = 0.02
 REGIME_KEYS = ("label", "direction", "direction_parts", "metrics", "notes", "gamma")
 

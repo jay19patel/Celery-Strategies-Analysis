@@ -3,7 +3,7 @@
 ## System Purpose
 
 TradeBuddy trades Delta Exchange India (BTC, ETH, XAUT): defined-risk option structures (iron
-condor, iron butterfly, credit spreads, the expiry decay spread) and positions on the perpetuals,
+condor, iron butterfly, credit spreads, the expiry hero) and positions on the perpetuals,
 automatically from strategy rules and manually from the dashboard, on two independent brokers: the
 built-in paper broker and Delta. **Every strategy is one file in `backend/app/strategies/`.**
 
@@ -62,12 +62,11 @@ Delta REST (chain every 30s, bars 5m) ─┴─► MarketFeed ─► Desk (chain
   value under a driftless lognormal), `strategies.py` (the `Plan`, the strike pickers, a hand-built
   structure; priced at bid for sales and ask for purchases), `regime.py` (volatility premium and
   direction, and the score helpers strategies compose), `assess.py` (a plan priced and checked:
-  liquidity, credit/width, POP, **edge at realised vol** — missing realised vol fails it), `decay.py`
-  (the decay spread scan), `gex.py`, `ideas.py` (single-option ideas).
+  liquidity, credit/width, POP, **edge at realised vol** — missing realised vol fails it), `gex.py`, `ideas.py` (single-option ideas).
 - `app/strategies/` — **one file per strategy**. `base.py` defines `Strategy` (perpetual: pure
   `decide()` on closed bars) and `OptionStrategy` (`expiry()`, `score()`, `pick()`/`build()`), each
   with a Pydantic `Params`. `registry.py` imports every module not starting with `_` and registers
-  each concrete subclass by `name`. `_auction.py` and `_options.py` hold shared helpers; `_template.py`
+  each concrete subclass by `name`. `_options.py` holds shared helpers; `_template.py`
   is the copy-me file. The runner refuses any perp signal against a day bias of 0.5 or stronger.
 - `app/trading/service.py` — the only code that opens and closes structures. Bought legs fill first
   on entry and sold legs are bought back first on exit, so a short is never naked mid-way; a failed
@@ -105,7 +104,7 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
 7. **Exits read what closing would book** — bids for longs, asks for shorts, every fee
    (`TradingService.valuation`). Without a fresh quote on every leg, the guard decides nothing but
    the expiry rules. A stop holds `STOP_CONFIRM_CHECKS` (3) checks in a row unless the spot is past a
-   breakeven. A defined-risk credit (spread, condor, butterfly, decay spread) is held to settlement —
+   breakeven. A defined-risk credit (spread, condor, butterfly) is held to settlement —
    no stop, take profit or time exit: its worst case is its wings and it was sized on that. On Delta a
    perpetual's stop is also left with the exchange at entry; if it cannot be placed the position is closed.
 8. **Absence over staleness.** A perpetual price older than 30s or an option quote older than 120s

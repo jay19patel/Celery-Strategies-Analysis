@@ -110,7 +110,7 @@ class Guard:
         if now >= st.expiry:
             return "expired"
         minutes_left = (st.expiry - now) / 60
-        # A defined-risk credit — a spread, condor or butterfly, the expiry-decay spread — is HELD TO
+        # A defined-risk credit — a spread, condor or butterfly — is HELD TO
         # SETTLEMENT: no stop, no take profit, no time exit. Its worst case is capped by its wings and
         # it was sized on that worst case. Replayed on the recorded chains, every early exit paid the
         # wide ask to buy back on noise: a 1x-credit stop cut win rates from about 80% to 14-50% and

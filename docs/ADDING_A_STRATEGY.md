@@ -39,7 +39,7 @@ Subclass `OptionStrategy` (`app/strategies/base.py`). See `iron_condor.py` for t
 - `score(regime)` returns 0–100 and the reason for every point, from the helpers in
   `app/options/regime.py`. A strategy needs `MIN_SCORE` (60) before it is built.
 - Override `expiry(ctx)` or `build(ctx, expiry)` only if it does not trade a strike rule on the
-  nearest expiry in its window (see `expiry_decay.py`).
+  nearest expiry in its window (see `expiry_hero.py`).
 
 Pricing, the checks, sizing, execution and exits are shared: a strategy file never touches them.
 
