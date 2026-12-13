@@ -20,9 +20,6 @@ from typing import Any
 
 from sqlmodel import col, delete, select
 
-from app.ai.analyst import Analyst
-from app.ai.llm import LLM
-from app.analysis.service import BIAS_DAYS, FLOW_DAYS, OPTIONS_HISTORY_DAYS, MarketDesk, store_flow_bars
 from app.brokers.base import Broker
 from app.brokers.delta import DeltaBroker
 from app.brokers.paper import PaperBroker
@@ -31,15 +28,11 @@ from app.core import logstore, security
 from app.core.db import kv_get, kv_set, maintain, session
 from app.core.events import EventHub
 from app.core.models import (
-    AiBrief,
-    DailyBias,
     DayRisk,
     Decision,
     EventLog,
-    FlowBar,
     LabTrade,
     Leg,
-    OptionsHistory,
     OrderRecord,
     SignalLog,
     Structure,
@@ -74,7 +67,6 @@ log = logging.getLogger(__name__)
 EVENT_RETENTION_DAYS = 30
 DECISION_RETENTION_DAYS = 90
 CHAIN_RECORD_SECONDS = 300
-AI_BRIEF_MINUTES = 30
 RECONCILE_SECONDS = 300
 SCHEDULE_FIELDS = ("daily_report_hour", "day_timezone")
 
@@ -103,11 +95,8 @@ class Engine:
         self.trading = TradingService(self.feed, self.desk, self.brokers, self.settings, self.hub)
         self.guard = Guard(self.trading, self.settings, self.hub)
         self.reconciler = Reconciler(self.brokers, self.settings, self.hub)
-        self.llm = LLM(self.settings)
-        self.analyst = Analyst(self.llm, self.settings, self.hub)
         self.auto = AutoTrader(self.desk, self.trading, self.settings, self.hub)
-        self.market = MarketDesk(self.feed, self.settings, self.hub)
-        self.runner = StrategyRunner(self.trading, self.market, self.settings, self.hub)
+        self.runner = StrategyRunner(self.trading, self.settings, self.hub)
         self.lab = Lab(self.trading, self.settings)
         self.notifier = Notifier(self.settings)
         self.hub.subscribe("notifier", self.notifier.on_event)
@@ -158,11 +147,7 @@ class Engine:
         sch.every("market.refresh", "Option chains and prices (REST)", OPTIONS_REFRESH, self.feed.refresh, run_now=True)
         sch.every("market.bars", "Store 15m bars (a year)", 300, self.feed.collect_bars, run_now=True)
         sch.every("market.base", "Store 1m base bars (30 days)", 30, lambda: self.feed.collect_bars("1m"), run_now=True)
-        sch.every("market.flow", "Store the tape's finished minutes (footprint, delta, book)", 20, self.store_flow)
-        sch.every("market.bias", "Record each day's bias, mark the days that ended", 900, self.market.record_bias)
-        sch.every("options.history", "Record the options book each minute", 60, self.market.record_options)
         sch.every("market.chains", "Record every option quote for backtests (90 days)", CHAIN_RECORD_SECONDS, self.record_chains)
-        sch.every("market.analyst", "Market analysis and insights", 300, self.market.analyse)
         sch.every("strategies.run", "Directional strategies on closed bars", 20, self.runner.run)
         sch.every("guard.structures", "Exits: take profit, stop loss, expiry", 5, self.guard.check_structures)
         sch.every("guard.daily", "Daily loss limit", 30, self.guard.check_daily_loss, run_now=True)
@@ -170,7 +155,6 @@ class Engine:
         sch.every("lab.exits", "Strategy lab: every signal's own trade, closed at its exits", 10, self.lab.check)
         sch.every("auto.cycle", "Option strategies decision", INTERVAL_MINUTES * 60, self.auto.cycle)
         sch.every("reconcile", "Delta positions against the desk", RECONCILE_SECONDS, self.reconciler.run, run_now=True)
-        sch.every("ai.brief", "AI market brief", AI_BRIEF_MINUTES * 60, self.brief_job)
         sch.daily("report.daily", "Daily report", s.daily_report_hour, 0, s.day_timezone, self.scheduled_report)
         sch.every("live.prices", "Live prices to dashboards", 2, self.push_prices)
         sch.every("housekeeping", "Prune old events and decisions", 3600, self.housekeeping)
@@ -241,18 +225,6 @@ class Engine:
 
     # -- jobs ----------------------------------------------------------------------------------
 
-    async def brief_job(self) -> str:
-        if why := self.analyst.ready():
-            return f"skipped: {why}"
-        out = []
-        for underlying in self._settings.underlyings:
-            try:
-                row = await self.analyst.brief(underlying, self.desk.regime(underlying))
-                out.append(f"{underlying}: {'ok' if row['content'] else 'failed'}")
-            except AppError as exc:
-                out.append(f"{underlying}: {exc}")
-        return "; ".join(out)
-
     async def accounts(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
         with session() as s:
@@ -293,14 +265,16 @@ class Engine:
         for u in self._settings.underlyings:
             perp = self.feed.perp(u)
             stats = perp.stats if perp else {}
-            book = self.market.summary(u) or {}
-            day = book.get("day") or {}
+            try:  # the nearest listed expiry's book; none when the chain is stale
+                book = self.desk.summary(u, self.desk.default_expiry(u))
+            except AppError:
+                book = {}
             prices[u] = {
                 "spot": self.feed.spot(u), "mark": perp.mark if perp else None,
                 "change_24h_pct": stats.get("change_24h_pct"), "high_24h": stats.get("high_24h"), "low_24h": stats.get("low_24h"),
                 "funding_rate_pct": stats.get("funding_rate_pct"), "oi_usd": stats.get("oi_usd"),
                 "bid": stats.get("bid"), "ask": stats.get("ask"),
-                "atm_iv": day.get("atm_iv"), "pcr_oi": book.get("pcr_oi"), "max_pain": (book.get("nearest") or {}).get("max_pain"),
+                "atm_iv": book.get("atm_iv"), "pcr_oi": book.get("pcr_oi"), "max_pain": book.get("max_pain"),
             }
         self.hub.publish("Prices", persist=False, prices=prices, at=time.time())
 
@@ -312,14 +286,6 @@ class Engine:
             rows += await asyncio.to_thread(recorder.record, self.chain_dir, u, self.feed.quotes(u), self.feed.spot(u))
         return f"{rows} option quotes recorded"
 
-    async def store_flow(self) -> str:
-        rows = self.feed.tape.closed(time.time())
-        if not self.feed.record:
-            return "not stored: the feed is on the demo exchange"
-        if rows:
-            await asyncio.to_thread(store_flow_bars, rows)
-        return f"{len(rows)} minutes stored; {self.feed.tape.rejected} bad prints left out since start"
-
     async def housekeeping(self) -> str:
         now = time.time()
         with session() as s:
@@ -328,23 +294,19 @@ class Engine:
                 col(EventLog.ts) < now - EVENT_RETENTION_DAYS * 86_400, EventLog.level == "info",
             )).rowcount or 0
             events += s.exec(delete(EventLog).where(col(EventLog.ts) < now - logstore.KEEP_DAYS * 86_400)).rowcount or 0
-            briefs = s.exec(delete(AiBrief).where(col(AiBrief.ts) < now - EVENT_RETENTION_DAYS * 86_400)).rowcount
             decisions = s.exec(delete(Decision).where(col(Decision.ts) < now - DECISION_RETENTION_DAYS * 86_400)).rowcount
             s.exec(delete(SignalLog).where(col(SignalLog.ts) < now - DECISION_RETENTION_DAYS * 86_400))
             s.exec(delete(LabTrade).where(col(LabTrade.opened_at) < now - DECISION_RETENTION_DAYS * 86_400))
-            s.exec(delete(OptionsHistory).where(col(OptionsHistory.ts) < now - OPTIONS_HISTORY_DAYS * 86_400))
-            s.exec(delete(FlowBar).where(col(FlowBar.time) < now - FLOW_DAYS * 86_400))
-            s.exec(delete(DailyBias).where(col(DailyBias.day) < now - BIAS_DAYS * 86_400))
             s.commit()
         bars = await asyncio.to_thread(self.feed.prune_bars)
         chains = await asyncio.to_thread(recorder.prune, self.chain_dir)
         db = await asyncio.to_thread(maintain)
-        return (f"pruned {events} events, {briefs} briefs, {decisions} decisions, {bars} bars, {chains} chain files; "
+        return (f"pruned {events} events, {decisions} decisions, {bars} bars, {chains} chain files; "
                 f"database gave back {db['freed_pages']} pages")
 
     async def reset_data(self) -> dict[str, int]:
         """Every record of what the desk did — structures and their legs, orders, decisions, signals,
-        events, AI briefs, daily loss halts — deleted, and the paper
+        events, daily loss halts — deleted, and the paper
         account back to its starting balance. Settings, keys, the PIN and stored market history stay.
         Refused while any broker holds a structure: its legs would be orphaned, and on Delta they are
         real positions."""
@@ -354,7 +316,7 @@ class Engine:
                     raise Refused(f"close every position first: {held.id} on {held.broker} is {held.status}")
                 deleted = {
                     model.__tablename__: s.exec(delete(model)).rowcount or 0
-                    for model in (Leg, OrderRecord, Structure, Decision, SignalLog, LabTrade, EventLog, AiBrief, DayRisk)
+                    for model in (Leg, OrderRecord, Structure, Decision, SignalLog, LabTrade, EventLog, DayRisk)
                 }
                 s.commit()
             self.paper.reset()
@@ -382,7 +344,6 @@ class Engine:
             "feed": self.feed.status(),
             "jobs": self.scheduler.status(),
             "brokers": self.broker_status(),
-            "ai": self.llm.status(),
             "notifications": {"enabled": self.notifier.enabled(self._settings), "channels": self.notifier.channels},
             "events": {"counts": self.hub.counts, "dashboards": self.hub.clients},
             "delta_api": self.delta.client.calls,

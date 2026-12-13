@@ -1,4 +1,4 @@
-"""The auto-trader's decisions — the rules alone decide — and the market brief the model writes."""
+"""The auto-trader's decisions: the rules alone decide."""
 
 from __future__ import annotations
 
@@ -10,30 +10,12 @@ import pytest
 from sqlmodel import select
 
 import app.trading.autotrader as autotrader_mod
-from app.ai.analyst import ALLOWED, Analyst, digest
-from app.ai.llm import LLM
 from app.core.db import session
 from app.core.models import Structure
 from app.settings import Settings, StrategyConfig
 from app.strategies import registry
 from app.trading.autotrader import AutoTrader, lots_for_risk
 from tests.conftest import lab_trades
-
-
-class StubLLM(LLM):
-    def __init__(self, settings: Any, answer: Any) -> None:
-        super().__init__(settings)
-        self.answer = answer
-        self.calls = 0
-
-    async def json(self, system: str, payload: dict[str, Any], max_tokens: int = 900) -> tuple[dict[str, Any], dict[str, Any]]:
-        self.calls += 1
-        self.system, self.payload = system, payload
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        answer = self.answer(payload) if callable(self.answer) else self.answer
-        return answer, {"model": "stub/model", "ms": 1, "fallback": False}
-
 
 OPEN_GATE = {"min_credit_width_pct": 0, "min_pop_pct": 0}
 
@@ -147,41 +129,6 @@ async def test_a_strategy_not_switched_to_live_never_reaches_delta(env: Any) -> 
     d = await auto.decide("BTC", ["paper", "delta"])
     assert d["orders"]["paper"]["status"] == "open"
     assert "not switched to trade on delta" in d["orders"]["delta"]["refused"]
-
-
-def test_what_goes_to_the_model_is_market_data_only(env: Any) -> None:
-    regime = env.desk.regime("BTC")
-    payload = digest("BTC", regime)
-    assert set(payload) <= ALLOWED
-    text = str(payload).lower()
-    for word in ("balance", "equity", "cash", "api_key", "secret", "pnl"):
-        assert word not in text
-
-
-def test_the_market_block_reaches_the_model_and_is_still_market_data_only(env: Any) -> None:
-    """It is allowlisted twice: `MARKET_ALLOWED` inside the block, `ALLOWED` on the block itself."""
-    payload = digest("BTC", env.desk.regime("BTC"), market={"rsi_1h": 51.0, "funding_pct": 0.004, "equity": 10_000})
-    assert payload["market"] == {"rsi_1h": 51.0, "funding_pct": 0.004}
-    assert set(payload) <= ALLOWED
-
-
-async def test_each_desk_gets_its_own_brief(env: Any) -> None:
-    llm = StubLLM(env.settings, lambda _p: {"headline": "flat", "confidence": "medium", "watch": ["a break"]})
-    analyst = Analyst(llm, env.settings, env.hub)
-    regime = env.desk.regime("BTC")
-
-    await analyst.brief("BTC", regime, {"rsi_1h": 51.0}, "market")
-    assert "perpetual futures desk" in llm.system
-
-    [market] = analyst.latest("BTC", kind="market")
-    assert market["content"]["headline"] == "flat" and "levels" in market["content"]
-    assert analyst.latest("BTC", kind="options") == []  # one desk's brief never shows on the other
-
-    await analyst.brief("BTC", regime, None, "options")
-    assert "crypto options desk" in llm.system
-    [options] = analyst.latest("BTC", kind="options")
-    assert "volatility" in options["content"] and "levels" not in options["content"]
-
 
 
 def test_lots_are_sized_on_the_worst_case() -> None:

@@ -49,7 +49,7 @@ def test_every_route_is_private_unless_listed(client: TestClient) -> None:
             continue
         assert client.get(path).status_code == 401, path
         checked += 1
-    assert checked > 30
+    assert checked > 15
     assert client.get("/api/health").status_code == 200
 
 
@@ -91,10 +91,10 @@ def test_a_dashboard_on_another_host_gets_in_with_a_one_time_ticket(client: Test
 
 def test_settings_never_return_a_secret(client: TestClient) -> None:
     login(client)
-    r = client.patch("/api/settings", json={"changes": {"delta_api_key": "key-abcdefgh1234", "delta_api_secret": "very-secret", "telegram_bot_token": "tg-secret", "ai_key_groq": "gsk-llm-secret"}})
+    r = client.patch("/api/settings", json={"changes": {"delta_api_key": "key-abcdefgh1234", "delta_api_secret": "very-secret", "telegram_bot_token": "tg-secret"}})
     assert r.status_code == 200
-    body = r.text + client.get("/api/settings").text + client.get("/api/ai/status").text
-    assert "very-secret" not in body and "tg-secret" not in body and "key-abcdefgh1234" not in body and "gsk-llm-secret" not in body
+    body = r.text + client.get("/api/settings").text
+    assert "very-secret" not in body and "tg-secret" not in body and "key-abcdefgh1234" not in body
     bad = client.patch("/api/settings", json={"changes": {"risk_per_trade_pct": 99}})
     assert bad.status_code == 422 and "risk_per_trade_pct" in bad.json()["error"]
 
@@ -125,13 +125,6 @@ def test_every_strategy_is_listed_with_its_form_and_switched_on_its_own(client: 
     bad = client.patch("/api/strategies/iron_condor", json={"params": {"short_delta": 2}})
     assert bad.status_code == 422 and "short_delta" in bad.json()["error"]
     assert client.patch("/api/strategies/nope", json={"enabled": True}).status_code == 404
-
-
-def test_a_brief_is_asked_for_by_desk(client: TestClient) -> None:
-    login(client)
-    assert client.get("/api/ai/brief?underlying=BTC&kind=market").json() == []
-    assert client.get("/api/ai/brief?underlying=BTC&kind=nope").status_code == 409
-    assert client.post("/api/ai/brief", json={"underlying": "BTC", "kind": "nope"}).status_code == 409
 
 
 def test_stop_all_refuses_every_entry_until_resumed_and_survives_a_restart(client: TestClient) -> None:

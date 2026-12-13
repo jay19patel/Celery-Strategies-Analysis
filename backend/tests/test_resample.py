@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.analysis import resample
+from app.market import resample
 
 MINUTE = 60
 HOUR = 3600
@@ -150,13 +150,6 @@ def test_the_default_floor_is_strict_for_short_folds_and_looser_for_long_ones():
     market nobody saw. The defaults say so rather than using one number for both."""
     assert resample.MIN_COVERAGE["5m"] == 1.0
     assert resample.MIN_COVERAGE["1d"] < 1.0
-
-
-def test_gaps_are_reported_not_filled():
-    rows = minutes(10)
-    del rows[4:7]
-    holes = resample.gaps(rows, "1m")
-    assert holes == [(MIDNIGHT + 3 * MINUTE, MIDNIGHT + 7 * MINUTE)]
 
 
 # -- what cannot be folded ------------------------------------------------------------

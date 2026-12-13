@@ -1,9 +1,7 @@
 """Process bootstrap: only what is needed before the database opens.
 
-Everything about trading — brokers, Delta keys, risk, the auto-trader, the LLM models,
-notifications — is a runtime setting stored in the database and edited on the Settings page
-(`app.settings`), LLM provider keys included. A key in the environment (MISTRAL_API_KEY,
-OPENAI_API_KEY, ...) is still read by LiteLLM when none is saved for that provider.
+Everything about trading — brokers, Delta keys, risk, the auto-trader, notifications — is a
+runtime setting stored in the database and edited on the Settings page (`app.settings`).
 """
 
 from __future__ import annotations
@@ -11,7 +9,6 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -40,7 +37,4 @@ class Config(BaseSettings):
 
 @lru_cache
 def get_config() -> Config:
-    # LiteLLM reads provider keys from os.environ; pydantic-settings does not export .env there.
-    for path in ENV_FILES:
-        load_dotenv(path, override=False)
     return Config()

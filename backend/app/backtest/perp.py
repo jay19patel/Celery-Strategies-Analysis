@@ -39,8 +39,7 @@ from dataclasses import dataclass
 from statistics import NormalDist
 from typing import Any
 
-from app.analysis import resample
-from app.analysis.service import candles
+from app.market import resample
 from app.market.options import PERPETUALS
 from app.strategies.base import Context, Strategy
 from app.trading.service import TRAIL_DISTANCE_R, TRAIL_START_R, TRAIL_STEP_R
@@ -84,7 +83,7 @@ def simulate(
     trades: list[Trade] = []
     i = strategy.lookback - 1
     while i < len(bars) - 1:
-        window = candles(bars[max(0, i - strategy.lookback + 1): i + 1])
+        window = resample.candles(bars[max(0, i - strategy.lookback + 1): i + 1])
         d = strategy.decide(Context(symbol, underlying, strategy.interval, window, cost_pct=cost_pct))
         if not d.side or d.stop is None or d.target is None:
             i += 1
@@ -279,8 +278,6 @@ def main() -> None:
 
     strategy = registry.make(args.strategy, args.params)
     assert isinstance(strategy, Strategy)
-    if strategy.wants_outlook or strategy.wants_structure or strategy.wants_flow or strategy.wants_bias:
-        parser.error(f"{args.strategy} reads the market desk, the tape or the day's bias, which this backtest does not replay")
     init_db(get_config().db_path)
     bars = stored_bars(args.underlying, strategy.interval)
     hold = args.max_hold_hours or strategy.max_hold_hours

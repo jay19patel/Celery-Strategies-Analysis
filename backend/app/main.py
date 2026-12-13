@@ -16,10 +16,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import (
-    ai,
     auth,
     auto,
-    desk,
     lab,
     market,
     notifications,
@@ -93,7 +91,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def app_error(_: Request, exc: AppError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=exc.status)
 
-    for module in (auth, market, desk, strategies, lab, trading, portfolio, auto, ai, settings, system, notifications):
+    for module in (auth, market, strategies, lab, trading, portfolio, auto, settings, system, notifications):
         app.include_router(module.router, prefix="/api")
     app.include_router(ws.router)
 

@@ -1,4 +1,4 @@
-import { Activity, Bell, Bot, Crosshair, FlaskConical, Layers, LineChart, ListChecks, Radar, Settings, Sparkles, type LucideIcon } from "lucide-react";
+import { Activity, ArrowLeftRight, Bell, Bot, Crosshair, FlaskConical, Layers, LineChart, ListChecks, Settings, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -14,8 +14,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { href: "/strategies", label: "Strategies", icon: Crosshair, tint: "bg-[#ff9500]" },
       { href: "/auto", label: "Option Decisions", icon: Bot, tint: "bg-[#34c759]" },
-      { href: "/desk", label: "Options Desk", icon: Sparkles, tint: "bg-[#007aff]" },
-      { href: "/market", label: "Market Desk", icon: Radar, tint: "bg-[#5856d6]" },
+      { href: "/trade", label: "Trade", icon: ArrowLeftRight, tint: "bg-[#007aff]" },
     ],
   },
   {

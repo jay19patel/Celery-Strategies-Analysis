@@ -1,7 +1,7 @@
 [project]
 name = "tradebuddy-backend"
 version = "5.0.0"
-description = "TradeBuddy options desk — FastAPI engine for automated and manual options structures on Delta Exchange India"
+description = "TradeBuddy — FastAPI engine for automated and manual trading on Delta Exchange India"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115.0",
@@ -13,7 +13,6 @@ dependencies = [
     "python-dotenv>=1.1.1",
     "argon2-cffi>=25.1.0",
     "apscheduler>=3.11,<4",
-    "litellm>=1.60.0",
 ]
 
 [project.optional-dependencies]

@@ -29,7 +29,7 @@ function Item({ symbol, p, dir, tick, stale }: { symbol: string; p: LivePrice; d
   const up = (chg ?? 0) >= 0;
   return (
     <Link
-      href="/market"
+      href="/trade"
       tabIndex={-1}
       className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap border-r border-separator px-5 text-[12.5px] leading-none transition-colors hover:bg-secondary/60"
     >

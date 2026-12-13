@@ -5,7 +5,7 @@ the perpetuals, opened by strategy rules and from the dashboard, on a paper acco
 Delta account. Every strategy is one file in `backend/app/strategies/`.
 
 - **backend/** — FastAPI engine: live market feed, strategies, risk rules, trading, the guard,
-  reconciliation with Delta, the AI market brief (LiteLLM), Telegram/email notifications. SQLite.
+  reconciliation with Delta, Telegram/email notifications. SQLite.
 - **frontend/** — Next.js 16 + TypeScript + Tailwind + shadcn/ui dashboard.
 
 ## Quick start
@@ -13,7 +13,7 @@ Delta account. Every strategy is one file in `backend/app/strategies/`.
 Needs Python 3.13 with [uv](https://docs.astral.sh/uv/), and Node 20.9+.
 
 ```bash
-cp .env.example .env      # set AUTH_PIN (AI provider keys go on Settings → AI)
+cp .env.example .env      # set AUTH_PIN
 make install && make dev  # backend on :8000, dashboard on :3000
 ```
 
@@ -62,7 +62,7 @@ loss at the stop is the same risk budget. The trailing stop and the exchange-hel
 Every entry passes the same gate: broker ready, not halted, not stopped, matching the exchange, one
 automatic position per underlying, total automatic risk under 4% of equity. Open positions are
 watched every 5 seconds; a daily loss limit and a drawdown stop close everything when hit. Every
-cycle is recorded with why it did, or did not, trade. The AI writes a market brief; it never trades.
+cycle is recorded with why it did, or did not, trade.
 
 **Stop all** (top right of every page) refuses every new entry and closes every position, until you
 resume it.
@@ -70,17 +70,6 @@ resume it.
 ## Adding a strategy
 
 One file. See [docs/ADDING_A_STRATEGY.md](docs/ADDING_A_STRATEGY.md).
-
-## AI models
-
-Settings → AI takes any [LiteLLM](https://docs.litellm.ai/docs/providers) model id plus fallbacks,
-tried in order — switch providers without touching code or restarting:
-
-`mistral/mistral-small-latest` · `openai/gpt-4o-mini` · `anthropic/claude-haiku-4-5` ·
-`gemini/gemini-2.0-flash` · `groq/llama-3.3-70b-versatile` · `ollama/llama3.1`
-
-Provider keys are saved on Settings → AI (masked, never returned by the API); a key in `.env`
-(`MISTRAL_API_KEY`, `OPENAI_API_KEY`, ...) is the fallback. Only market numbers are ever sent to a model.
 
 ## Real money
 

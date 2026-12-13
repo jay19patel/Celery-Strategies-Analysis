@@ -15,7 +15,7 @@ is read on the strategy's current `version` (a changed rule starts its record ag
 | Backtest | out-of-sample R has the same sign (perpetual: `app.backtest.perp`; long history: Master Backtester `mtf_lab`) | backtest report |
 | Fills | paper slippage against the signal price no worse than 1.5x what the backtest assumed | Positions, entry vs reason |
 
-A strategy that cannot be backtested (tape, bias or options-history inputs) needs the paper record
+A strategy that cannot be backtested (an option strategy without enough recorded chains) needs the paper record
 alone to clear every bar, and twice the trades.
 
 ## The account is ready when

@@ -101,18 +101,6 @@ def macd(values: list[float], fast: int = 12, slow: int = 26, signal: int = 9) -
     return line[-len(sig):], sig, [a - b for a, b in zip(line[-len(sig):], sig, strict=True)]
 
 
-def obv(closes: list[float], volumes: list[float]) -> list[float]:
-    """On-balance volume: volume added on an up close and taken off on a down close.
-
-    A running total, so only its slope means anything. Rising while price is flat says buying is
-    going on under the surface; falling while price rises says the move is not being paid for."""
-    out = [0.0]
-    for i in range(1, len(closes)):
-        step = volumes[i] if closes[i] > closes[i - 1] else -volumes[i] if closes[i] < closes[i - 1] else 0.0
-        out.append(out[-1] + step)
-    return out
-
-
 def realised_vol(closes: Sequence[float], bar_hours: float) -> float | None:
     """Annualised standard deviation of log returns: comparable with an option's IV."""
     if len(closes) < 3:

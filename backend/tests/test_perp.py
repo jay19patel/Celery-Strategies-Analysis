@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 
 import app.trading.runner as runner_mod
-from app.analysis.service import MarketDesk
 from app.errors import Refused
 from app.settings import StrategyConfig
 from app.strategies.base import Context, Decision, Strategy
@@ -182,35 +181,10 @@ def use(monkeypatch: pytest.MonkeyPatch, perp: Any, *strategies: Strategy, symbo
     return perp.settings().model_copy(update={"strategies": {st.name: StrategyConfig(enabled=True, underlyings=symbols or []) for st in strategies}})
 
 
-@pytest.fixture(autouse=True)
-def no_day_bias(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The fake feed's "today" depends on the clock; the runner tests pin the bias to none."""
-    from app.analysis.service import MarketDesk
-
-    async def unready(self: Any, underlying: str) -> dict[str, Any]:
-        return {"ready": False}
-
-    monkeypatch.setattr(MarketDesk, "bias", unready)
-
-
-async def test_a_signal_against_a_strong_day_bias_is_shown_and_not_taken(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.analysis.service import MarketDesk
-
-    async def sold_hard(self: Any, underlying: str) -> dict[str, Any]:
-        return {"ready": True, "label": "bearish", "score": -0.7}
-
-    monkeypatch.setattr(MarketDesk, "bias", sold_hard)
-    s = use(monkeypatch, perp, Always("long", 3.0))
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
-    assert await runner._symbol("BTC", s) == "BTCUSD: no signal"
-    assert not perp.trading.structures("open") and runner.signals() == []
-    assert "bearish (-0.70)" in runner.latest[("long", "BTCUSD")]["reason"]
-
-
 async def test_the_runner_trades_every_signal_once_per_bar_each_strategy_on_its_own(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     slow, best = Always("slow", 1.5), Always("best", 3.0)
     s = use(monkeypatch, perp, slow, best)
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     await runner._symbol("BTC", s)
     assert {h["strategy"] for h in perp.trading.structures("open")} == {"slow", "best"}  # one slot each, not one between them
     assert {r["strategy"]: r["action"] for r in runner.signals()} == {"best": "open", "slow": "open"}
@@ -225,7 +199,7 @@ async def test_where_a_symbol_is_one_position_the_best_signal_gets_it(perp: Any,
     monkeypatch.setattr(service_mod, "per_strategy", lambda broker: False)
     slow, best = Always("slow", 1.5), Always("best", 3.0)
     s = use(monkeypatch, perp, slow, best)
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     await runner._symbol("BTC", s)
     [held] = perp.trading.structures("open")
     assert held["strategy"] == "best"
@@ -242,7 +216,7 @@ async def test_a_measured_expectancy_beats_a_farther_target(perp: Any, monkeypat
     monkeypatch.setattr(perp.trading, "record", lambda name: records[name])
     slow, best = Always("slow", 1.5), Always("best", 3.0)
     s = use(monkeypatch, perp, slow, best)
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     await runner._symbol("BTC", s)
     [held] = perp.trading.structures("open")
     assert held["strategy"] == "slow"
@@ -254,7 +228,7 @@ async def test_a_lab_only_strategy_trades_nowhere_and_leaves_the_slot_to_one_tha
     s = use(monkeypatch, perp, lab_only, trades)
     s = s.model_copy(update={"strategies": s.strategies | {"lab_only": StrategyConfig(enabled=True, paper=False)}})
     assert s.strategy_brokers("lab_only") == [] and s.strategy_brokers("trades") == ["paper"]
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     await runner._symbol("BTC", s)
     [held] = perp.trading.structures("open")
     assert held["strategy"] == "trades"
@@ -265,7 +239,7 @@ async def test_a_lab_only_strategy_trades_nowhere_and_leaves_the_slot_to_one_tha
 async def test_a_strategy_switched_off_for_a_symbol_is_not_evaluated_there(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     only_eth = Always("only_eth", 3.0)
     s = use(monkeypatch, perp, only_eth, symbols=["ETH"])
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     assert await runner._symbol("BTC", s) == "BTCUSD: no signal"
     assert only_eth.calls == 0 and not perp.trading.structures("open")
 
@@ -284,7 +258,7 @@ async def test_a_long_lookback_is_folded_from_the_15m_store_and_held_for_its_own
 
     slow = Slow("slow", 3.0)
     s = use(monkeypatch, perp, slow)
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     await runner._symbol("BTC", s)
     assert len(slow.seen) == 40 and all(c.time % 14_400 == 0 for c in slow.seen)
     held = perp.trading.structures("open")
@@ -295,7 +269,7 @@ async def test_a_long_lookback_is_folded_from_the_15m_store_and_held_for_its_own
 async def test_the_funding_rate_is_part_of_a_signals_cost(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     strategy = Always("costs", 3.0)
     s = use(monkeypatch, perp, strategy)
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     calm = (await runner._context(strategy, "BTC", "BTCUSD", [{"time": 0, "open": 1, "high": 1, "low": 1, "close": 1, "volume": 1}])).cost_pct
     perp.feed.perps["BTCUSD"].stats["funding_rate_pct"] = -0.05  # either sign: the side is not known yet
     paid = (await runner._context(strategy, "BTC", "BTCUSD", [{"time": 0, "open": 1, "high": 1, "low": 1, "close": 1, "volume": 1}])).cost_pct
@@ -496,7 +470,7 @@ async def test_a_strategy_stopped_out_today_is_not_re_entered_on_that_symbol(per
     s = use(monkeypatch, perp, Always("again", 3.0))
     first = await perp.trading.open_directional("paper", "BTC", "buy", 1, 79_500, 82_000, "again", "auto", "req-again-1", "")
     await perp.trading.close(first["id"], "stop loss: mark 79,500.00 reached the strategy's stop 79,500.00")
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     assert await runner._symbol("BTC", s) == "BTCUSD: no signal"
     assert not perp.trading.structures("open")
     assert "stopped out on BTCUSD earlier today" in runner.latest[("again", "BTCUSD")]["reason"]
@@ -510,7 +484,7 @@ async def test_the_lab_trades_every_signal_the_account_took_lost_the_slot_or_ref
 
     slow, best = Always("slow", 1.5), Always("best", 3.0)
     s = use(monkeypatch, perp, slow, best)
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     await runner._symbol("BTC", s)
     rows = {t["strategy"]: t for t in lab_trades()}
     assert set(rows) == {"slow", "best"} and all(t["status"] == "open" for t in rows.values())
@@ -522,7 +496,7 @@ async def test_a_lab_that_fails_never_costs_the_account_its_entry(perp: Any, mon
     """The lab writes to the database on every signal; if that breaks, the real trade still opens."""
     best = Always("best", 3.0)
     s = use(monkeypatch, perp, best)
-    runner = StrategyRunner(perp.trading, MarketDesk(perp.feed, lambda: s, perp.hub), lambda: s, perp.hub)
+    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
 
     def broken(*_a: Any, **_k: Any) -> None:
         raise RuntimeError("database is locked")
@@ -546,3 +520,12 @@ def test_a_margin_target_sizes_a_perpetual_on_the_capital_it_uses_and_a_wide_sto
     assert size(95.0, margin_per_trade_pct=20) == 4  # a 5% stop may cost only 2% of equity: 20 / 5, a fifth of the margin target
     assert size(99.0, margin_per_trade_pct=20, max_lots=10) == 10  # the fat-finger cap still binds
     assert size(99.0, available=400.0, margin_per_trade_pct=20) == 10  # and a position never takes over a quarter of what is free
+
+
+async def test_the_manual_ticket_carries_the_15m_atr_a_default_stop_is_set_from(perp: Any) -> None:
+    from app.api.routes.strategies import perp_ticket
+    from app.market.indicators import atr
+
+    bars = perp.feed.bars("BTCUSD", 30)
+    ticket = await perp_ticket(perp, "BTC", "buy")
+    assert ticket["atr"] == atr([b["high"] for b in bars], [b["low"] for b in bars], [b["close"] for b in bars], 14)[-1] > 0

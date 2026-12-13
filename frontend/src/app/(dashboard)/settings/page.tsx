@@ -6,7 +6,7 @@ import { Loader2, RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 
 import { FormContext, type FormState } from "@/components/settings/fields";
-import { AiTab, AutomationTab, BrokersTab, NotifyTab, PaperTab, RiskTab, SecurityTab } from "@/components/settings/sections";
+import { AutomationTab, BrokersTab, NotifyTab, PaperTab, RiskTab, SecurityTab } from "@/components/settings/sections";
 import { PageHeader } from "@/components/shared/page";
 import { LoadError, Loading, Notice } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,6 @@ import type { SettingsResponse } from "@/lib/types";
 
 const SECRETS = [
   "delta_api_key", "delta_api_secret", "telegram_bot_token", "email_smtp_pass",
-  "ai_key_mistral", "ai_key_openai", "ai_key_anthropic", "ai_key_gemini", "ai_key_groq", "ai_key_openrouter",
 ];
 // Derived values the backend adds to `values`; they are read-only and never sent back.
 const DERIVED = ["active_brokers", "is_real_money", "data_env", "has_delta_credentials", "rest_url"];
@@ -30,7 +29,6 @@ const TABS = [
   { value: "paper", label: "Paper" },
   { value: "auto", label: "Automation" },
   { value: "risk", label: "Risk" },
-  { value: "ai", label: "AI" },
   { value: "notifications", label: "Notifications" },
   { value: "security", label: "Security" },
 ];
@@ -165,9 +163,6 @@ export default function SettingsPage() {
                 </TabsContent>
                 <TabsContent value="risk">
                   <RiskTab />
-                </TabsContent>
-                <TabsContent value="ai">
-                  <AiTab />
                 </TabsContent>
                 <TabsContent value="notifications">
                   <NotifyTab />

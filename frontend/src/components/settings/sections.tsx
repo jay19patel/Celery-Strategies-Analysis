@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/live";
-import type { AiStatus, SettingsResponse } from "@/lib/types";
+import type { SettingsResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function message(e: unknown): string {
@@ -274,108 +274,6 @@ export function RiskTab() {
   );
 }
 
-// -- AI -----------------------------------------------------------------------------------
-
-const EXAMPLE_MODELS = [
-  "mistral/mistral-small-latest",
-  "openai/gpt-4o-mini",
-  "anthropic/claude-haiku-4-5",
-  "gemini/gemini-2.0-flash",
-  "groq/llama-3.3-70b-versatile",
-  "ollama/llama3.1",
-];
-
-const AI_PROVIDERS = [
-  ["mistral", "Mistral"],
-  ["openai", "OpenAI"],
-  ["anthropic", "Anthropic"],
-  ["gemini", "Gemini"],
-  ["groq", "Groq"],
-  ["openrouter", "OpenRouter"],
-] as const;
-
-function FallbackModels() {
-  const { draft, set } = useForm();
-  const list = (draft.ai_fallback_models as string[] | undefined) ?? [];
-  const [text, setText] = useState(list.join(", "));
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor="ai_fallback_models">Fallback models</Label>
-      <Input
-        id="ai_fallback_models"
-        className="num"
-        value={text}
-        placeholder="openai/gpt-4o-mini, groq/llama-3.3-70b-versatile"
-        onChange={(e) => {
-          setText(e.target.value);
-          set("ai_fallback_models", e.target.value.split(",").map((m) => m.trim()).filter(Boolean));
-        }}
-      />
-      <p className="text-[11.5px] text-muted-foreground">Comma-separated, tried in order when the primary fails. Up to 5.</p>
-    </div>
-  );
-}
-
-export function AiTab() {
-  const { generation } = useForm();
-  const { data: status, mutate } = useApi<AiStatus>("/ai/status");
-  const [testing, setTesting] = useState(false);
-
-  const test = async () => {
-    setTesting(true);
-    try {
-      const r = await api<{ ok: boolean; error?: string; model?: string; ms?: number }>("/ai/test", "POST");
-      if (r.ok) toast.success("Model answered", { description: `${r.model} in ${r.ms} ms` });
-      else toast.error("No model answered", { description: r.error });
-      await mutate();
-    } catch (e) {
-      toast.error(message(e));
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      <Section title="Language model" description="Any LiteLLM model id. Switching model is a setting: nothing restarts.">
-        <FieldGrid>
-          <SwitchField name="ai_enabled" label="Use AI" hint="The market brief. Trades are decided by the rules alone." />
-          <TextField name="ai_model" label="Primary model" placeholder="mistral/mistral-small-latest" />
-          <FallbackModels key={generation} />
-        </FieldGrid>
-        <Notice>
-          Examples: {EXAMPLE_MODELS.map((m, i) => <span key={m}><code className="num text-[12px]">{m}</code>{i < EXAMPLE_MODELS.length - 1 ? ", " : ""}</span>)}.
-          The part before the first <code className="num text-[12px]">/</code> is the provider whose key below is used.
-        </Notice>
-      </Section>
-      <Section title="Provider keys" description="Saved masked, never shown again. A key here is used before one in the backend .env.">
-        <FieldGrid>
-          {AI_PROVIDERS.map(([p, label]) => <SecretField key={p} name={`ai_key_${p}`} label={label} />)}
-        </FieldGrid>
-      </Section>
-      <Section title="Model readiness" description="Saved settings: a key on this page, else the backend's environment.">
-        <div className="space-y-2">
-          {status?.models.map((m) => (
-            <div key={m.model} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-[13px]">
-              <span className="num font-medium">{m.model}</span>
-              {m.key_present ? (
-                <span className="flex items-center gap-1 text-profit"><Check className="size-4" /> key present</span>
-              ) : (
-                <span className="flex items-center gap-1 text-loss"><X className="size-4" /> missing {m.missing.join(", ") || "key"}</span>
-              )}
-              {m.last_error && <span className="w-full break-words text-xs text-loss">{m.last_error}</span>}
-            </div>
-          ))}
-          {status?.ready && <p className="text-xs text-muted-foreground">Not ready: {status.ready}</p>}
-          <Button variant="outline" size="sm" onClick={test} disabled={testing}>
-            {testing ? <Loader2 className="animate-spin" /> : <PlugZap />} Test models
-          </Button>
-        </div>
-      </Section>
-    </div>
-  );
-}
-
 // -- notifications ------------------------------------------------------------------------
 
 export function NotifyTab() {
@@ -500,7 +398,7 @@ export function SecurityTab() {
 
     <Section
       title="Reset all data"
-      description="Deletes every trade, order, auto decision, signal, AI brief, prediction and event log, and puts the paper account back to its starting balance. Settings, API keys, the PIN and stored market prices are kept. Refused while any position is open."
+      description="Deletes every trade, order, auto decision, signal and event log, and puts the paper account back to its starting balance. Settings, API keys, the PIN and stored market prices are kept. Refused while any position is open."
     >
       <Confirm
         title="Delete all trading data?"

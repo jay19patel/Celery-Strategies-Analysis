@@ -1,5 +1,5 @@
 """The safety rules added by the review: crash recovery, reconciliation with the exchange, the
-drawdown stop, a tape that cannot lock itself out, no stale tape, no secret in the logs."""
+drawdown stop, no secret in the logs."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from sqlmodel import select
 from app.core.db import session
 from app.core.models import Leg, OrderRecord, Structure
 from app.errors import Refused, SettingsError
-from app.market.tape import Tape
 from app.trading.guard import Guard
 from app.trading.reconcile import Reconciler, differences, expected_positions
 from app.trading.risk import kill_state, reconcile_reason, set_kill, set_reconcile
@@ -133,42 +132,6 @@ async def test_a_drawdown_past_the_limit_stops_every_entry_and_closes_everything
     with pytest.raises(Refused, match="every entry is stopped"):
         await env.trading.open("paper", env.desk.plan("BTC", "iron_condor"), 1, "manual", "req-dd-after")
     set_kill("")
-
-
-# -- tape and flow ---------------------------------------------------------------------------------
-
-
-def test_a_junk_first_print_cannot_lock_the_tape_out() -> None:
-    """Judged against the last print, one 0.05 print on the ETH perpetual rejected every real one
-    after it until a restart. Judged against the mark, the junk is the one left out."""
-    tape = Tape()
-    now = time.time()
-    tape.trade("ETHUSD", 0.05, 1.0, True, now, mark=2_240.0)
-    for i in range(5):
-        tape.trade("ETHUSD", 2_240.0 + i, 1.0, True, now + i, mark=2_240.0)
-    assert tape.rejected == 1
-    assert tape._minutes["ETHUSD"].close == 2_244.0
-
-
-async def test_flow_reads_only_finished_bars_and_stale_tape_is_not_ready(env: Any) -> None:
-    from app.analysis.service import MarketDesk, store_flow_bars
-
-    def minute(t: int) -> dict[str, Any]:
-        return {"symbol": "BTCUSD", "time": t, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0, "buy": 1.0,
-                "sell": 0.0, "trades": 1, "max_trade": 1.0, "levels": [], "bid_depth": None, "ask_depth": None}
-
-    desk = MarketDesk(env.feed, env.settings, env.hub)
-    now = int(time.time())
-    stale = now // 60 * 60 - 3 * 3600
-    store_flow_bars([minute(stale - 60 * i) for i in range(200)])
-    old = await desk.flow("BTC", 5)
-    assert not old["ready"] and "stale" in old["note"]
-
-    forming = now // 300 * 300
-    store_flow_bars([minute(forming - 60 * i) for i in range(1, 200)] + [minute(forming)])
-    fresh = await desk.flow("BTC", 5)
-    assert fresh.get("ready"), fresh
-    assert all(p["time"] < forming for p in fresh["series"])  # the bar still forming is left out
 
 
 # -- secrets and the PIN ---------------------------------------------------------------------------

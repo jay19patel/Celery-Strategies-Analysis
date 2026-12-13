@@ -18,7 +18,6 @@ PERP_SLIPPAGE = 0.0005  # applied to a perpetual's mark when a side of its book 
 OPTION_SLIPPAGE = 0.02  # applied to an option's mark when the side it trades has no quote (paper, and valuation)
 PULLED, PULLED_SPOT = 0.6, 0.0005  # a book side this far from the mark is a pulled market (`fair_side`)
 CHAIN_WIDTH = 0.15  # strikes within ±15% of spot are sent to the dashboard
-CHAIN_EXPIRIES = 4  # nearest expiries sent with their chain in a summary
 
 
 @dataclass(frozen=True)
@@ -217,50 +216,3 @@ def pick_expiry(quotes: list[OptionQuote], min_hours: float, max_hours: float, n
         if min_hours <= hours <= max_hours:
             return expiry
     return None
-
-
-def summarize(underlying: str, quotes: list[OptionQuote], spot: float | None, now: float | None = None) -> dict[str, Any] | None:
-    """The whole book for one underlying: totals, per-expiry numbers, term structure, near-spot
-    chains. The shape the analysis modules (insights, nearby, verdict) read."""
-    now = time.time() if now is None else now
-    live = [q for q in quotes if q.underlying == underlying and q.expiry > now]
-    if not live:
-        return None
-    spot = spot or next((q.spot for q in live if q.spot), None)
-    if not spot:
-        return None
-    grouped = by_expiry(live, now)
-    expiries = [expiry_summary(qs, spot, now) for qs in grouped.values()]
-    call_oi = sum(q.oi for q in live if q.kind == "call")
-    put_oi = sum(q.oi for q in live if q.kind == "put")
-    # The nearest expiry at least 20h out answers "what does the market expect over the next day".
-    day = next((e for e in expiries if e["hours"] >= 20), expiries[-1])
-    return {
-        "underlying": underlying,
-        "spot": spot,
-        "at": now,
-        "contracts": len(live),
-        "call_oi": round(call_oi, 4),
-        "put_oi": round(put_oi, 4),
-        "pcr_oi": _ratio(put_oi, call_oi),
-        "pcr_volume": _ratio(sum(q.volume for q in live if q.kind == "put"), sum(q.volume for q in live if q.kind == "call")),
-        "oi_usd": round(sum(q.oi_usd for q in live), 2),
-        "turnover_usd": round(sum(q.turnover_usd for q in live), 2),
-        "nearest": expiries[0],
-        "day": day,
-        "term": [{"label": e["label"], "hours": e["hours"], "atm_iv": e["atm_iv"]} for e in expiries],
-        "expiries": expiries[:CHAIN_EXPIRIES],
-        "chains": {str(int(e["expiry"])): chain_rows(grouped[e["expiry"]], spot) for e in expiries[:CHAIN_EXPIRIES]},
-    }
-
-
-def history_row(summary: dict[str, Any]) -> dict[str, Any]:
-    """The few numbers worth keeping every minute: the ATM IV and put/call charts."""
-    day, near = summary["day"], summary["nearest"]
-    return {
-        "underlying": summary["underlying"], "ts": summary["at"], "spot": summary["spot"],
-        "atm_iv": day["atm_iv"], "near_atm_iv": near["atm_iv"], "skew_25d": day["skew_25d"],
-        "pcr_oi": summary["pcr_oi"], "pcr_volume": summary["pcr_volume"],
-        "call_oi": summary["call_oi"], "put_oi": summary["put_oi"],
-        "max_pain": near["max_pain"], "implied_move_pct": day["implied_move_pct"],
-    }

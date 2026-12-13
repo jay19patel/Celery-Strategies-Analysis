@@ -15,8 +15,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, requestId } from "@/lib/api";
 import { num, price, usd } from "@/lib/format";
-import { useApi } from "@/lib/live";
-import type { Broker, BrokerStatus, MarketStructure, Side } from "@/lib/types";
+import { useApi, useLive } from "@/lib/live";
+import type { Broker, BrokerStatus, Side } from "@/lib/types";
 
 interface SizingRow {
   broker: string;
@@ -29,21 +29,15 @@ interface SizingRow {
 interface TicketResponse {
   symbol: string;
   price: number | null;
+  atr: number | null;
   contract_value: number;
   fee_rate: number;
   sizing: SizingRow[];
 }
 
-export function DirectPerpPanel({
-  underlying,
-  currentPrice,
-  structure,
-}: {
-  underlying: string;
-  currentPrice: number;
-  structure: MarketStructure | null | undefined;
-}) {
+export function DirectPerpPanel({ underlying }: { underlying: string }) {
   const { mutate } = useSWRConfig();
+  const live = useLive().prices[underlying];
   const { data: sysStatus } = useApi<{ brokers: BrokerStatus[] }>("/system/status");
 
   // Never a made-up broker list: until the engine says which are active, nothing can be sent.
@@ -65,61 +59,29 @@ export function DirectPerpPanel({
   const chosen = brokers.find((b) => b.name === broker);
   const blocked = !chosen ? "loading the brokers" : chosen.not_ready || (chosen.halted ? `halted today: ${chosen.halted}` : "");
 
-  const atr = structure?.atr || (currentPrice > 0 ? currentPrice * 0.015 : 100);
-  const defaultStop = currentPrice > 0
-    ? Math.round((side === "buy" ? currentPrice - 1.5 * atr : currentPrice + 1.5 * atr) * 10) / 10
-    : 0;
-  const defaultTarget = currentPrice > 0
-    ? Math.round((side === "buy" ? currentPrice + 3.0 * atr : currentPrice - 3.0 * atr) * 10) / 10
-    : 0;
+  // The side's own book price, live: a buy fills at the ask, a sell at the bid.
+  const currentPrice = (side === "buy" ? live?.ask : live?.bid) ?? live?.mark ?? 0;
+  // The default levels hang off a price read every 15s, not every tick: each new stop re-sizes on every broker.
+  const { data: quote } = useApi<TicketResponse>(`/trading/perp/ticket?underlying=${underlying}&side=${side}`, { refreshInterval: 15_000 });
+  const ref = quote?.price ?? 0;
+  const atr = quote?.atr || ref * 0.015; // 15m ATR(14); without enough bars, 1.5% of the price
+  const defaultStop = ref > 0 ? Math.round((side === "buy" ? ref - 1.5 * atr : ref + 1.5 * atr) * 10) / 10 : 0;
+  const defaultTarget = ref > 0 ? Math.round((side === "buy" ? ref + 3.0 * atr : ref - 3.0 * atr) * 10) / 10 : 0;
 
   const stop = userStop ?? defaultStop;
   const target = userTarget ?? defaultTarget;
 
-  // Fetch sizing from backend risk engine when stop and side change
-  const { data: ticket } = useApi<TicketResponse>(
-    currentPrice > 0 && stop > 0
-      ? `/trading/perp/ticket?underlying=${underlying}&side=${side}&stop=${stop}`
-      : null,
-  );
-
+  const { data: ticket } = useApi<TicketResponse>(stop > 0 ? `/trading/perp/ticket?underlying=${underlying}&side=${side}&stop=${stop}` : null);
   const activeSizing = ticket?.sizing?.find((s) => s.broker === broker);
-  const contractValue = ticket?.contract_value ?? (underlying === "ETH" ? 0.01 : 0.001);
+  const contractValue = quote?.contract_value ?? (underlying === "ETH" ? 0.01 : 0.001);
   // Sized as the strategies size: the loss at the stop is `risk_per_trade_pct` of equity.
   const qty = userQty ?? Math.max(1, activeSizing?.suggested_qty ?? 1);
 
-  // Auto-calculate statistical stop, target, and sizing (no AI - pure market statistics)
-  const autoFillFromStats = () => {
-    if (!currentPrice || currentPrice <= 0) return;
-    const atrVal = structure?.atr || currentPrice * 0.015;
-
-    let autoStop = 0;
-    let autoTarget = 0;
-
-    if (side === "buy") {
-      // For BUY: Stop at nearest support below, or 1.5 ATR down
-      const nearestSupport = structure?.nearby?.below?.[0]?.price;
-      autoStop = nearestSupport && nearestSupport < currentPrice ? nearestSupport : currentPrice - 1.5 * atrVal;
-      // Target: Nearest resistance above, or 3.0 ATR up (1:2 R:R)
-      const nearestRes = structure?.nearby?.above?.[0]?.price;
-      autoTarget = nearestRes && nearestRes > currentPrice ? nearestRes : currentPrice + 3.0 * atrVal;
-    } else {
-      // For SELL: Stop at nearest resistance above, or 1.5 ATR up
-      const nearestRes = structure?.nearby?.above?.[0]?.price;
-      autoStop = nearestRes && nearestRes > currentPrice ? nearestRes : currentPrice + 1.5 * atrVal;
-      // Target: Nearest support below, or 3.0 ATR down (1:2 R:R)
-      const nearestSupport = structure?.nearby?.below?.[0]?.price;
-      autoTarget = nearestSupport && nearestSupport < currentPrice ? nearestSupport : currentPrice - 3.0 * atrVal;
-    }
-
-    setUserStop(Math.round(autoStop * 10) / 10);
-    setUserTarget(Math.round(autoTarget * 10) / 10);
-
+  // Back to the ATR levels: stop 1.5 ATR away, target 3 ATR (2:1), sized to the capital at that stop.
+  const resetToAtr = () => {
+    setUserStop(null);
+    setUserTarget(null);
     setUserQty(null);
-
-    toast.info("Auto-set statistical levels", {
-      description: `Stop & Target set from ${structure?.atr ? "ATR(14) & Confluence levels" : "market volatility"}`,
-    });
   };
 
   // Risk and Reward calculations
@@ -189,7 +151,7 @@ export function DirectPerpPanel({
             <Zap className="size-4 text-primary" /> Direct {underlying} Perpetual Trade
           </CardTitle>
           <p className="text-xs text-muted-foreground">
-            Execute manual trades with automated statistical risk management (no AI required).
+            A manual position on the perpetual, always with a stop: sized so the stop costs your risk per trade.
           </p>
         </div>
 
@@ -197,7 +159,7 @@ export function DirectPerpPanel({
           type="button"
           variant="outline"
           size="sm"
-          onClick={autoFillFromStats}
+          onClick={resetToAtr}
           className="h-8 gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/5"
         >
           <Calculator className="size-3.5" /> Set Automatic
@@ -355,7 +317,7 @@ export function DirectPerpPanel({
               Contract Value: <span className="font-mono font-medium text-foreground">{contractValue} {underlying}</span>
             </span>
             <span>
-              ATR(14): <span className="font-mono font-medium text-foreground">${structure?.atr ? num(structure.atr, 1) : "—"}</span>
+              15m ATR(14): <span className="font-mono font-medium text-foreground">${quote?.atr ? num(quote.atr, 1) : "—"}</span>
             </span>
           </div>
         </div>

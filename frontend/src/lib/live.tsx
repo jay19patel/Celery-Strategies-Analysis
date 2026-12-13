@@ -39,12 +39,10 @@ const REFRESH: Record<string, string[]> = {
   ReconcileMatched: ["/portfolio", "/system"],
   EngineStarted: ["/system", "/portfolio", "/trading"],
   AutoDecision: ["/auto", "/strategies", "/lab"],
-  AiBrief: ["/ai"],
-  SettingsChanged: ["/settings", "/auto", "/portfolio", "/ai", "/market", "/strategies", "/desk", "/system"],
+  SettingsChanged: ["/settings", "/auto", "/portfolio", "/market", "/strategies", "/system"],
   Signal: ["/strategies", "/trading", "/portfolio", "/lab"],
-  MarketAnalysis: ["/desk"],
   PaperReset: ["/portfolio", "/trading"],
-  DataReset: ["/portfolio", "/trading", "/auto", "/strategies", "/system", "/ai", "/market", "/desk", "/notifications", "/lab"],
+  DataReset: ["/portfolio", "/trading", "/auto", "/strategies", "/system", "/market", "/notifications", "/lab"],
 };
 
 async function wsUrl(): Promise<string> {

@@ -192,8 +192,8 @@ def test_the_paper_demo_shows_on_performance_and_leaves_the_accounts_sizing_and_
     assert all((st.closed_at or 0) < time.time() - 4.5 * 86_400 for st in demo_trades)  # none in the losing-day rule's three days
     running = [sum(pnls[: i + 1]) for i in range(len(pnls))]
     assert running[-1] >= max(running) - 1e-9  # the set ends at its own high: no drawdown
-    view = env.trading.structures_by_id(["demo-0"])
-    assert view and view[0]["legs"] and view[0]["pnl"] == pytest.approx(view[0]["entry_cash"] + view[0]["exit_cash"] - view[0]["fees"])
+    view = env.trading.structure("demo-0")
+    assert view["legs"] and view["pnl"] == pytest.approx(view["entry_cash"] + view["exit_cash"] - view["fees"])
     demo.clear()
     with session() as s:
         assert [st.id for st in s.exec(select(Structure)).all()] == ["trend_4h_short-0"] and not s.exec(select(Leg)).all()

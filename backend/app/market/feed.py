@@ -31,8 +31,7 @@ from websockets.asyncio.client import connect
 from app.core.db import session
 from app.core.models import Bar
 from app.market.delta import Candle, DeltaClient
-from app.market.options import PERPETUALS, UNDERLYING_OF, OptionQuote, parse_symbol, parse_ticker
-from app.market.tape import Tape
+from app.market.options import PERPETUALS, OptionQuote, parse_ticker
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +50,6 @@ MAX_WICK = {"1m": 0.05, "15m": 0.10}  # a wick this far beyond its own body is t
 # prints Delta later revises out of its history sit 2-7% beyond it.
 MARK_BAND = 0.015
 PERP_PULLED = 0.02  # a perpetual bid or ask this far from the mark is no price (`parse_perp`)
-BOOK_EVERY = 5.0  # seconds between reads of one symbol's order book
 
 
 def _f(value: Any) -> float | None:
@@ -142,7 +140,7 @@ class MarketFeed:
 
     def __init__(self, rest_url: str, ws_url: str, underlyings: list[str], record: bool = True) -> None:
         self.rest = DeltaClient(rest_url)
-        # Store bars, tape and chains? Only from the live exchange: the history is keyed by symbol,
+        # Store bars and chains? Only from the live exchange: the history is keyed by symbol,
         # and testnet prints stored under BTCUSD would be read as the real market for a year.
         self.record = record
         self.ws_url = ws_url
@@ -153,8 +151,6 @@ class MarketFeed:
         self.ws = {"connected": False, "since": None, "last_message": None, "reconnects": 0, "messages": 0, "error": ""}
         self.rest_status = {"last_refresh": None, "error": ""}
         self._latest_bar_times: dict[tuple[str, str], int] = {}
-        self.tape = Tape()
-        self._book_at: dict[str, float] = {}  # symbol -> when its book was last read
 
     # -- lifecycle ---------------------------------------------------------------------------
 
@@ -178,7 +174,6 @@ class MarketFeed:
         self.ws_url, self.underlyings, self.record = ws_url, list(underlyings), record
         self.perps.clear()
         self.book.clear()
-        self.tape = Tape()
         self._latest_bar_times.clear()
         if running:
             self.start()
@@ -373,37 +368,11 @@ class MarketFeed:
         symbols = [*perps, "call_options", "put_options"]
         return {"type": "subscribe", "payload": {"channels": [
             {"name": "v2/ticker", "symbols": symbols},
-            {"name": "all_trades", "symbols": symbols},  # every print, with the side that crossed the spread
-            {"name": "l2_orderbook", "symbols": perps},
         ]}}
 
-    def wanted(self, raw: str) -> bool:
-        """Whether a raw message is worth parsing. The book arrives as ~60 KB of JSON a few times a
-        second per symbol; one look every `BOOK_EVERY` seconds is all the minute's mean needs, and
-        skipping the rest before `json.loads` keeps a small server's CPU for the trading."""
-        if '"type":"l2_orderbook"' not in raw:
-            return True
-        at = raw.find('"symbol":"')
-        symbol = raw[at + 10 : raw.find('"', at + 10)] if at >= 0 else ""
-        now = time.time()
-        if now - self._book_at.get(symbol, 0.0) < BOOK_EVERY:
-            return False
-        self._book_at[symbol] = now
-        return True
-
     def handle(self, msg: Any) -> None:
-        if not isinstance(msg, dict):
+        if not isinstance(msg, dict) or msg.get("type") != "v2/ticker":
             return
-        kind = msg.get("type")
-        if kind == "all_trades":
-            self._trade(msg)
-            return
-        if kind == "l2_orderbook":
-            levels = lambda side: [(float(x["limit_price"]), float(x["size"])) for x in msg.get(side) or []]  # noqa: E731
-            self.tape.book(str(msg.get("symbol", "")), levels("buy"), levels("sell"))
-            return
-        if kind != "v2/ticker":
-            return  # including `all_trades_snapshot`: replayed on every reconnect, it would count twice
         now = time.time()
         self.ws["last_message"] = now
         self.ws["messages"] += 1
@@ -415,21 +384,6 @@ class MarketFeed:
         elif (perp := parse_perp(msg, now)) is not None:
             self.perps[symbol] = perp
 
-    def _trade(self, msg: dict[str, Any]) -> None:
-        symbol = str(msg.get("symbol", ""))
-        price, size = _f(msg.get("price")) or 0.0, _f(msg.get("size")) or 0.0
-        taker_buy = msg.get("buyer_role") == "taker"
-        ts = (_f(msg.get("timestamp")) or time.time() * 1e6) / 1e6
-        if symbol[:2] in ("C-", "P-"):
-            parsed = parse_symbol(symbol)
-            if parsed and parsed[1] in self.underlyings:
-                quote = self.book.get(symbol)
-                cv = quote.contract_value if quote else (0.01 if parsed[1] == "ETH" else 0.001)
-                self.tape.option_trade(parsed[1], parsed[0], price, size * cv, taker_buy)
-        elif symbol in UNDERLYING_OF:
-            perp = self.perp(UNDERLYING_OF[symbol])
-            self.tape.trade(symbol, price, size, taker_buy, ts, perp.mark if perp else None)
-
     async def _run_ws(self) -> None:
         backoff = 1.0
         while True:
@@ -440,12 +394,11 @@ class MarketFeed:
                     await ws.send(json.dumps(self.subscribe_payload()))
                     while True:
                         raw = await asyncio.wait_for(ws.recv(), timeout=self.SILENCE_TIMEOUT)
-                        if self.wanted(raw):
-                            try:
-                                self.handle(json.loads(raw))
-                            except (ValueError, KeyError, TypeError) as exc:  # one bad message is not a dead socket
-                                self.ws["bad_messages"] = self.ws.get("bad_messages", 0) + 1
-                                log.debug("websocket_bad_message error=%r", exc)
+                        try:
+                            self.handle(json.loads(raw))
+                        except (ValueError, KeyError, TypeError) as exc:  # one bad message is not a dead socket
+                            self.ws["bad_messages"] = self.ws.get("bad_messages", 0) + 1
+                            log.debug("websocket_bad_message error=%r", exc)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

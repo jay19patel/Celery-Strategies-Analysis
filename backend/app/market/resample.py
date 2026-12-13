@@ -28,7 +28,7 @@ What the rules are, and why each one:
                          source bars it was built from, and `fold` drops the ones below
                          `min_coverage` rather than quietly averaging over a hole.
 
-Rows in, rows out: plain dicts shaped like `store.bars()` returns, so the API, the analytics and a
+Rows in, rows out: plain dicts shaped like `store.bars()` returns, so the runner, the trading service and a
 backtest all fold the same way. Pure — no clock, no network, no database handle. The absence of a
 clock is deliberate: "has this bucket finished" is answered by the data, so the same bars fold to
 the same higher timeframe today, tomorrow and inside a replay of last March.
@@ -36,9 +36,10 @@ the same higher timeframe today, tomorrow and inside a replay of last March.
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Mapping, Sequence
 from typing import Any
+
+from app.market.delta import Candle
 
 # Every interval the system folds to, and how long one of its bars is.
 BAR_SECONDS = {"1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14_400, "1d": 86_400}
@@ -153,11 +154,5 @@ def _last(group: Sequence[Mapping[str, Any]], key: str) -> float | None:
 # -- what is wrong with the base ------------------------------------------------------
 
 
-def gaps(rows: Sequence[Mapping[str, Any]], interval: str) -> list[tuple[int, int]]:
-    """(after, before) pairs where consecutive bars are more than one bar apart.
-
-    Reported, never filled. A chart that joins across a missing hour draws a move the market did
-    not make, and a base rate counted across one is counted over market nobody saw."""
-    step = seconds(interval)
-    times = sorted(int(r["time"]) for r in rows)
-    return [(a, b) for a, b in itertools.pairwise(times) if b - a > step]
+def candles(rows: Sequence[Mapping[str, Any]]) -> list[Candle]:
+    return [Candle(int(r["time"]), r["open"], r["high"], r["low"], r["close"], r.get("volume") or 0.0) for r in rows]

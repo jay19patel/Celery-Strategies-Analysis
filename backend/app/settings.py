@@ -28,13 +28,10 @@ ENVIRONMENTS = {
 }
 LIVE_CONFIRM_PHRASE = "I UNDERSTAND THIS IS REAL MONEY"
 BROKERS = ("paper", "delta")
-# LLM providers whose key can be saved on the Settings page; a model id's prefix names its provider.
-AI_PROVIDERS = ("mistral", "openai", "anthropic", "gemini", "groq", "openrouter")
-SECRET_FIELDS = ("delta_api_key", "delta_api_secret", "telegram_bot_token", "email_smtp_pass", *(f"ai_key_{p}" for p in AI_PROVIDERS))
+SECRET_FIELDS = ("delta_api_key", "delta_api_secret", "telegram_bot_token", "email_smtp_pass")
 DELTA_ROUTING_FIELDS = ("delta_active", "delta_env", "delta_api_key", "delta_api_secret")
 EVENT_FORMAT = "%Y-%m-%d %H:%M"
 EVENT_BUFFER_HOURS = 2.0  # a seller stands aside from this long before a scheduled event
-MODEL_ID = re.compile(r"^[A-Za-z0-9._:/@+\-]{2,120}$")
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
 
 Underlying = Literal["BTC", "ETH", "XAUT"]
@@ -88,18 +85,6 @@ class Settings(BaseModel):
     max_lots: int = Field(50, ge=1, le=100_000)  # a fat-finger cap on one order, not the sizing rule
     day_timezone: Literal["Asia/Kolkata", "UTC"] = "Asia/Kolkata"
 
-    # -- AI (LiteLLM) ----------------------------------------------------------------------
-    ai_enabled: bool = False
-    ai_model: str = "mistral/mistral-small-latest"
-    ai_fallback_models: list[str] = Field(default_factory=list, max_length=5)
-    # A provider key saved here is used before the environment's (MISTRAL_API_KEY, ...).
-    ai_key_mistral: str = Field("", max_length=300)
-    ai_key_openai: str = Field("", max_length=300)
-    ai_key_anthropic: str = Field("", max_length=300)
-    ai_key_gemini: str = Field("", max_length=300)
-    ai_key_groq: str = Field("", max_length=300)
-    ai_key_openrouter: str = Field("", max_length=300)
-
     # -- notifications ---------------------------------------------------------------------
     notify_telegram: bool = False
     telegram_bot_token: str = Field("", max_length=200)
@@ -112,23 +97,6 @@ class Settings(BaseModel):
     email_smtp_pass: str = Field("", max_length=200)
     daily_report: bool = True
     daily_report_hour: int = Field(21, ge=0, le=23)
-
-    @field_validator("ai_model")
-    @classmethod
-    def _model_id(cls, v: str) -> str:
-        v = v.strip()
-        if not MODEL_ID.match(v):
-            raise ValueError("must be a LiteLLM model id such as mistral/mistral-small-latest")
-        return v
-
-    @field_validator("ai_fallback_models")
-    @classmethod
-    def _model_ids(cls, v: list[str]) -> list[str]:
-        out = [m.strip() for m in v if m.strip()]
-        for m in out:
-            if not MODEL_ID.match(m):
-                raise ValueError(f"{m!r} is not a LiteLLM model id")
-        return out
 
     @field_validator("email_to")
     @classmethod

@@ -12,9 +12,8 @@ from app.market import options as chain
 from app.market.feed import MarketFeed
 from app.market.indicators import har_forecast, parkinson_vol, realised_vol
 from app.options import gex
-from app.options import ideas as ideas_mod
 from app.options import regime as regime_mod
-from app.options.assess import CREDIT_TAKE_PROFIT_PCT, DEBIT_TAKE_PROFIT_PCT, DEFAULT_FEE, FeeRate, assess, leg_fee
+from app.options.assess import DEFAULT_FEE, FeeRate, assess, leg_fee
 from app.options.strategies import Plan, custom
 from app.settings import Settings
 from app.strategies import registry
@@ -91,18 +90,6 @@ class Desk:
         forecast = self.realised(underlying)["forecast_24h"]
         return regime_mod.analyze(bars, spot, self.summary(underlying, expiry), exposure.get("regime"), forecast)
 
-    def regime(self, underlying: str, expiry: float | None = None) -> dict[str, Any]:
-        """The regime at `expiry` and how every option strategy, as configured, scores it."""
-        expiry = expiry or self.default_expiry(underlying)
-        result = self.read_regime(underlying, expiry)
-        s: Settings = self.settings()
-        scores = {}
-        for name in registry.names("options"):
-            strategy = registry.make(name, s.config(name).params)
-            score, reasons = strategy.score(result)
-            scores[name] = {"score": score, "reasons": reasons}
-        return result | {"scores": scores, "underlying": underlying, "expiry": expiry}
-
     def option_context(self, underlying: str, rate: FeeRate) -> OptionContext:
         """One underlying's book for the option strategies: read once, the regime read per expiry."""
         spot = self.spot(underlying)
@@ -118,21 +105,6 @@ class Desk:
             realised=self.realised(underlying), fee=lambda price: leg_fee(price, 1.0, spot, rate),
             max_spread_pct=self.settings().max_spread_pct,
         )
-
-    async def ideas(self, underlying: str, expiry: float) -> dict[str, Any]:
-        """Single-option buys and sells with an edge at realised volatility (`options.ideas`)."""
-        s: Settings = self.settings()
-        quotes = self.quotes(underlying, expiry)
-        spot = self.spot(underlying)
-        rv = self.realised(underlying)
-        rate = await self.fee_rate(quotes[0].symbol)  # one schedule for every option of an underlying
-        direction = float(self.regime(underlying, expiry).get("direction") or 0.0)
-        out = ideas_mod.ideas(
-            quotes, spot, time.time(), rv["floor"], rv["reference"],
-            lambda price: leg_fee(price, 1.0, spot, rate), direction, s.max_spread_pct,
-            DEBIT_TAKE_PROFIT_PCT, CREDIT_TAKE_PROFIT_PCT,
-        )
-        return out | {"underlying": underlying, "expiry": expiry}
 
     def chain(self, underlying: str, expiry: float) -> dict[str, Any]:
         spot = self.spot(underlying)

@@ -23,12 +23,12 @@ from typing import Any
 
 from sqlmodel import col, func, select
 
-from app.analysis import resample
 from app.brokers.base import Broker, Fill, LegOrder
 from app.core.db import session
 from app.core.events import EventHub
 from app.core.models import Bar, LabTrade, Leg, OrderRecord, Structure
 from app.errors import BrokerError, BrokerTimeout, NotFound, Refused
+from app.market import resample
 from app.market.feed import MarketFeed
 from app.market.options import OPTION_SLIPPAGE, PERP_SLIPPAGE, PERPETUALS, UNDERLYING_OF
 from app.options.assess import (
@@ -202,18 +202,6 @@ class TradingService:
             rows = s.exec(q.order_by(col(Structure.opened_at).desc()).limit(min(max(limit, 1), 1000))).all()
             ids = [r.id for r in rows]
             legs = s.exec(select(Leg).where(col(Leg.structure_id).in_(ids)).order_by(Leg.idx, Leg.id)).all() if ids else []
-        by_id: dict[str, list[Leg]] = {}
-        for leg in legs:
-            by_id.setdefault(leg.structure_id, []).append(leg)
-        return [self.view(st, by_id.get(st.id, [])) for st in rows]
-
-    def structures_by_id(self, ids: list[str]) -> list[dict[str, Any]]:
-        """Exactly these structures, newest first, however old."""
-        if not ids:
-            return []
-        with session() as s:
-            rows = s.exec(select(Structure).where(col(Structure.id).in_(ids)).order_by(col(Structure.opened_at).desc())).all()
-            legs = s.exec(select(Leg).where(col(Leg.structure_id).in_(ids)).order_by(Leg.idx, Leg.id)).all()
         by_id: dict[str, list[Leg]] = {}
         for leg in legs:
             by_id.setdefault(leg.structure_id, []).append(leg)

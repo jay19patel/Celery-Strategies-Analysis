@@ -148,17 +148,6 @@ class Bar(SQLModel, table=True):
     volume: float = 0.0
 
 
-class AiBrief(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    ts: float = Field(index=True)
-    underlying: str
-    kind: str = "options"  # which desk asked: options | market
-    model: str = ""
-    content: Any = Field(default=None, sa_column=Column(JSON))
-    error: str = ""
-    latency_ms: int | None = None
-
-
 class DayRisk(SQLModel, table=True):
     """Each broker's trading day: the equity it started at and, once the loss limit fires, why it stopped."""
 
@@ -166,53 +155,6 @@ class DayRisk(SQLModel, table=True):
     day: str = Field(primary_key=True)
     start_equity: float
     halted: str = ""
-
-
-class OptionsHistory(SQLModel, table=True):
-    """One row per underlying per minute: what the ATM IV and put/call charts draw. Kept 30 days."""
-
-    underlying: str = Field(primary_key=True)
-    ts: float = Field(primary_key=True)
-    spot: float | None = None
-    atm_iv: float | None = None
-    near_atm_iv: float | None = None
-    skew_25d: float | None = None
-    pcr_oi: float | None = None
-    pcr_volume: float | None = None
-    call_oi: float | None = None
-    put_oi: float | None = None
-    max_pain: float | None = None
-    implied_move_pct: float | None = None
-    # Gamma exposure (`options.gex`): its sign is the regime, the flip and walls where it changes.
-    net_gex: float | None = None
-    gamma_flip: float | None = None
-    gex_call_wall: float | None = None
-    gex_put_wall: float | None = None
-    # Option premium in USD that crossed the spread since the row before (the trade tape).
-    call_bought: float | None = None
-    call_sold: float | None = None
-    put_bought: float | None = None
-    put_sold: float | None = None
-
-
-class FlowBar(SQLModel, table=True):
-    """One minute of the perpetual's tape (`market.tape`): the footprint, the delta and the resting
-    book near the mid. Ticks are never stored; this is the finest grain kept, for `FLOW_DAYS`."""
-
-    symbol: str = Field(primary_key=True)
-    time: int = Field(primary_key=True)  # minute open, unix seconds
-    open: float
-    high: float
-    low: float
-    close: float
-    volume: float  # contracts that traded
-    buy: float  # of which a buyer crossed the spread
-    sell: float
-    trades: int
-    max_trade: float
-    levels: Any = Field(default=None, sa_column=Column(JSON))  # [[price step, bought, sold], ...]
-    bid_depth: float | None = None  # resting size within 0.5% of the mid, mean over the minute
-    ask_depth: float | None = None
 
 
 class SignalLog(SQLModel, table=True):
@@ -275,21 +217,3 @@ class LabTrade(SQLModel, table=True):
     worst_case: float | None = None  # per lot, fees included (`assess.unit_risk`)
     fees: float = 0.0
     settle: bool = False  # a defined-risk credit: held to settlement, as the guard holds it
-
-
-class DailyBias(SQLModel, table=True):
-    """The bias the desk gave a UTC day once it had opened (`analysis.bias`), and, once it ended,
-    whether the day went that way. What its hit rate is measured from. Kept two years."""
-
-    underlying: str = Field(primary_key=True)
-    day: int = Field(primary_key=True)  # UTC midnight, unix seconds
-    ts: float
-    score: float
-    label: str  # bullish | bearish | neutral
-    style: str  # range | trend | mixed
-    gamma: str | None = None
-    open: float
-    reasons: Any = Field(default=None, sa_column=Column(JSON))
-    close: float | None = None
-    ret_pct: float | None = None
-    correct: bool | None = None

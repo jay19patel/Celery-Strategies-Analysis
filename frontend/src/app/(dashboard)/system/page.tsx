@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useSWRConfig } from "swr";
-import { Bell, Bot, Check, Cpu, Landmark, Loader2, Play, Radio, Server, X } from "lucide-react";
+import { Bell, Check, Cpu, Landmark, Loader2, Play, Radio, Server, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { EventLog } from "@/components/system/event-log";
@@ -35,7 +35,6 @@ export default function SystemPage() {
   const { data, error, isLoading } = useApi<SystemStatus>("/system/status", { refreshInterval: 5_000 });
   const { mutate } = useSWRConfig();
   const [running, setRunning] = useState<string | null>(null);
-  const [testing, setTesting] = useState(false);
 
   const runJob = async (job: JobStatus) => {
     setRunning(job.id);
@@ -58,20 +57,6 @@ export default function SystemPage() {
       await mutate("/system/status");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const testModels = async () => {
-    setTesting(true);
-    try {
-      const r = await api<{ ok: boolean; error?: string; model?: string; ms?: number }>("/ai/test", "POST");
-      if (r.ok) toast.success("Model answered", { description: `${r.model} in ${r.ms} ms` });
-      else toast.error("No model answered", { description: r.error });
-      await mutate("/system/status");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setTesting(false);
     }
   };
 
@@ -170,34 +155,6 @@ export default function SystemPage() {
             </Card>
 
             <div className="space-y-5">
-              <Card>
-                <CardHeader>
-                  <CardTitle>
-                    <Bot className="size-4 text-slate-400" /> AI models
-                  </CardTitle>
-                  <Button size="xs" variant="outline" onClick={testModels} disabled={testing}>
-                    {testing && <Loader2 className="animate-spin" />} Test models
-                  </Button>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <KV label="AI" value={data.ai.enabled ? "enabled" : "off"} />
-                  {data.ai.models.map((m) => (
-                    <div key={m.model} className="rounded-md border px-2.5 py-2 text-[12.5px]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="num truncate font-medium">{m.model}</span>
-                        <span className="flex items-center gap-1 text-xs">
-                          <Yes ok={m.key_present} /> key
-                        </span>
-                      </div>
-                      {!m.key_present && m.missing.length > 0 && <div className="text-xs text-loss">missing {m.missing.join(", ")}</div>}
-                      <div className="num mt-0.5 text-xs text-muted-foreground">
-                        {num(m.calls ?? 0, 0)} calls · {num(m.failures ?? 0, 0)} failed{m.last_ms ? ` · ${m.last_ms} ms` : ""}
-                      </div>
-                      {m.last_error && <div className="mt-0.5 break-words text-xs text-loss">{m.last_error}</div>}
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
               <Card>
                 <CardHeader>
                   <CardTitle>

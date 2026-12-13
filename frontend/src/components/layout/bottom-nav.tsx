@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, Crosshair, Layers, LayoutGrid, LineChart, Sparkles } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, Crosshair, Layers, LayoutGrid, LineChart } from "lucide-react";
 
 import { isActive, NAV } from "@/components/layout/nav";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -15,7 +15,7 @@ const PRIMARY_TABS = [
   { href: "/performance", label: "Today", icon: LineChart },
   { href: "/positions", label: "Positions", icon: Layers, badge: true },
   { href: "/strategies", label: "Strategies", icon: Crosshair },
-  { href: "/desk", label: "Desk", icon: Sparkles },
+  { href: "/trade", label: "Trade", icon: ArrowLeftRight },
 ];
 
 /** The phone's tab bar: the four pages used most, and every other page in a sheet that slides up. */

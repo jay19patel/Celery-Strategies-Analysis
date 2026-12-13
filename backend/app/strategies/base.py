@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -47,10 +47,6 @@ class Context:
     underlying: str  # BTC
     interval: str
     candles: list[Candle]  # closed bars of `interval`, oldest first; the last one just closed
-    outlook: dict[str, Any] = field(default_factory=dict)  # when the strategy wants_outlook
-    structure: dict[str, Any] = field(default_factory=dict)  # when it wants_structure
-    flow: dict[str, Any] = field(default_factory=dict)  # the tape's reading (`analysis.flow`), when it wants_flow
-    bias: dict[str, Any] = field(default_factory=dict)  # the day's bias (`analysis.bias`), when it wants_bias
     cost_pct: float = 0.0  # one round trip, % of notional: fees both ways, the spread and expected funding
 
 
@@ -101,18 +97,6 @@ def way(view: dict[str, Any], interval: str) -> int:
     return 0
 
 
-def next_level(structure: dict[str, Any], side: int, price: float) -> tuple[float | None, str]:
-    """The nearest level the trade is heading into, from `nearby` (every source merged)."""
-    near = (structure or {}).get("nearby") or {}
-    for level in (near.get("above") if side > 0 else near.get("below")) or []:
-        at = level.get("price")
-        if isinstance(at, int | float) and ((at > price) if side > 0 else (at < price)):
-            agree = level.get("confluence") or 1
-            what = str(level.get("label") or level.get("kind_label") or "level")
-            return float(at), f"{what}{f' ({agree} sources agree)' if agree > 1 else ''}"
-    return None, ""
-
-
 def bracket(side: int, entry: float, stop: float, reward_multiple: float) -> float:
     """The target `reward_multiple` times the stop's distance away, on the trade's side."""
     return entry + side * reward_multiple * abs(entry - stop)
@@ -134,10 +118,6 @@ class Strategy(ABC):
     # The guard's trailing stop (from +1R, 1R behind). A trend that is held for days gives back more
     # to that trail than it saves: off for those, and their stop stays where the strategy set it.
     trails: ClassVar[bool] = True
-    wants_outlook: ClassVar[bool] = False
-    wants_structure: ClassVar[bool] = False
-    wants_flow: ClassVar[bool] = False
-    wants_bias: ClassVar[bool] = False
     Params: ClassVar[type[Params]] = Params
 
     def __init__(self, params: dict[str, Any] | None = None) -> None:

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import EngineDep
 from app.errors import BrokerError, NotFound
+from app.market.indicators import atr
 from app.market.options import PERPETUALS
 from app.strategies import registry
 from app.trading import edge
@@ -87,7 +88,8 @@ def signals(engine: EngineDep, strategy: str = "", action: str = "", limit: int 
 
 @router.get("/trading/perp/ticket")
 async def perp_ticket(engine: EngineDep, underlying: str = "BTC", side: str = "buy", stop: float = 0.0) -> dict[str, Any]:
-    """The live price and, for a stop, the contracts each active broker's risk budget allows."""
+    """The live price, the 15m ATR(14) a default stop is set from, and, for a stop, the contracts each
+    active broker's risk budget allows."""
     if underlying not in PERPETUALS:
         raise NotFound(f"unknown underlying {underlying!r}")
     symbol = PERPETUALS[underlying]
@@ -95,6 +97,8 @@ async def perp_ticket(engine: EngineDep, underlying: str = "BTC", side: str = "b
     price = ((quote[1] if side == "buy" else quote[0]) or quote[2]) if quote else None
     cv = await engine.desk.contract_value(symbol)
     rate = (await engine.desk.fee_rate(symbol)).taker
+    bars = engine.feed.bars(symbol, 30)
+    ranges = atr([b["high"] for b in bars], [b["low"] for b in bars], [b["close"] for b in bars], 14)
     sizing = []
     for name in engine.settings().active_brokers:
         row: dict[str, Any] = {"broker": name}
@@ -108,7 +112,7 @@ async def perp_ticket(engine: EngineDep, underlying: str = "BTC", side: str = "b
         except BrokerError as exc:
             row["error"] = str(exc)
         sizing.append(row)
-    return {"symbol": symbol, "price": price, "contract_value": cv, "fee_rate": rate, "sizing": sizing}
+    return {"symbol": symbol, "price": price, "atr": ranges[-1] if ranges else None, "contract_value": cv, "fee_rate": rate, "sizing": sizing}
 
 
 @router.post("/trading/perp")

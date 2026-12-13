@@ -2,17 +2,13 @@
 
 import { useMemo, useState } from "react";
 import useSWR from "swr";
-import { CandlestickChart, Grid3x3, Loader2, Ticket } from "lucide-react";
+import { Grid3x3, Loader2, Ticket } from "lucide-react";
 
-import { PriceChart, type Level } from "@/components/charts/price-chart";
-import { AiBriefCard } from "@/components/desk/ai-brief-card";
 import { ChainTable, type PickedLeg } from "@/components/desk/chain-table";
+import { DirectPerpPanel } from "@/components/desk/direct-perp-panel";
 import { ExpiryPicker, MarketStats } from "@/components/desk/market-bar";
-import { OptionIdeasCard } from "@/components/desk/option-ideas";
 import { OrderPanel } from "@/components/desk/order-panel";
 import { PreviewPanel } from "@/components/desk/preview-panel";
-import { RegimeCard } from "@/components/desk/regime-card";
-import { StrategyCatalog } from "@/components/desk/strategy-catalog";
 import { StrategyPicker, type TicketParams } from "@/components/desk/strategy-picker";
 import { PageHeader } from "@/components/shared/page";
 import { Empty, LoadError, Loading } from "@/components/shared/states";
@@ -20,9 +16,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/live";
-import type { Accounts, Bar, Overview, Preview, SettingsResponse, Side, StrategiesResponse } from "@/lib/types";
+import type { Accounts, Overview, Preview, SettingsResponse, Side, StrategiesResponse } from "@/lib/types";
 
-export default function DeskPage() {
+export default function TradePage() {
   const { data: settings } = useApi<SettingsResponse>("/settings");
   const underlyings = settings?.values.underlyings ?? ["BTC"];
   const [chosenUnderlying, setUnderlying] = useState<string | null>(null);
@@ -37,8 +33,6 @@ export default function DeskPage() {
   const strategies = catalog?.strategies.filter((s) => s.family === "options");
   const strategy = params.strategy || strategies?.[0]?.name || "custom";
   const { data: accounts } = useApi<Accounts>("/portfolio/accounts");
-  const { data: bars } = useApi<{ bars: Bar[] }>(`/market/bars?underlying=${underlying}&limit=384`, { refreshInterval: 60_000 });
-
 
   // The chosen expiry while it is still listed; once it settles (or before one is chosen), the default.
   const expiry = overview ? (overview.expiries.some((e) => e.expiry === chosenExpiry) ? chosenExpiry : overview.default_expiry) : null;
@@ -76,18 +70,9 @@ export default function DeskPage() {
     });
   };
 
-  const levels: Level[] = useMemo(() => {
-    const out: Level[] = [];
-    const p = preview.data;
-    if (!p) return out;
-    for (const l of p.plan.legs) out.push({ price: l.strike, label: `${l.side === "sell" ? "S" : "B"} ${l.kind[0].toUpperCase()}`, color: l.side === "sell" ? "#cf1f2e" : "#0e8a3e", dashed: true });
-    for (const b of p.analysis.breakevens) out.push({ price: b, label: "BE", color: "#64748b" });
-    return out;
-  }, [preview.data]);
-
   return (
     <>
-      <PageHeader title="Options Desk" description="Build a structure from the live chain, check it, and place it on paper or Delta." />
+      <PageHeader title="Trade" description="Place a manual trade on paper or Delta: an option structure from the live chain, or a position on the perpetual." />
       <div className="flex flex-wrap items-center gap-3">
         {underlyings.length > 1 && (
           <Tabs value={underlying} onValueChange={(v) => { setUnderlying(v); setExpiry(null); setParams((p) => ({ ...p, legs: [] })); }}>
@@ -130,35 +115,8 @@ export default function DeskPage() {
           </Card>
         </div>
 
-        <div className="space-y-5">
-          {expiry && strategies && (
-            <RegimeCard
-              underlying={underlying}
-              expiry={expiry}
-              strategies={strategies}
-              minScore={catalog?.min_score ?? 60}
-              selected={strategy}
-              onPick={(strategy) => setParams((p) => ({ ...p, strategy }))}
-            />
-          )}
-          <AiBriefCard underlying={underlying} />
-        </div>
+        <DirectPerpPanel underlying={underlying} />
       </div>
-
-      {/* The wide reads: each wants the whole page, not a column beside the rail. */}
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <CandlestickChart className="size-4 text-primary" /> {overview?.perpetual ?? underlying} · 15m
-          </CardTitle>
-          <span className="text-[11.5px] text-muted-foreground">strikes and breakevens of the structure above</span>
-        </CardHeader>
-        <CardContent className="p-2">
-          {bars?.bars.length ? <PriceChart bars={bars.bars} levels={levels} height={460} /> : <Loading rows={4} className="p-2" />}
-        </CardContent>
-      </Card>
-
-      {expiry && <OptionIdeasCard underlying={underlying} expiry={expiry} />}
 
       <Card>
         <CardHeader>
@@ -169,8 +127,6 @@ export default function DeskPage() {
         </CardHeader>
         {expiry && <ChainTable underlying={underlying} expiry={expiry} picked={picked} onPick={pick} />}
       </Card>
-
-      {strategies && <StrategyCatalog strategies={strategies} selected={strategy} onPick={(name) => setParams((p) => ({ ...p, strategy: name, overrides: {}, legs: [] }))} />}
     </>
   );
 }

@@ -1,4 +1,4 @@
-"""The market and the strategy builder: chain, regime, bars, and a structure previewed before it is traded."""
+"""The option ticket: the expiries, the chain, and a structure previewed before it is traded."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import EngineDep
 from app.errors import BrokerError
-from app.market.options import PERPETUALS
 from app.options.assess import unit_risk
 from app.trading.autotrader import lots_for_risk
 
@@ -24,22 +23,6 @@ def overview(engine: EngineDep, underlying: str = "BTC") -> dict[str, Any]:
 @router.get("/market/chain")
 def option_chain(engine: EngineDep, underlying: str = "BTC", expiry: float | None = None) -> dict[str, Any]:
     return engine.desk.chain(underlying, expiry or engine.desk.default_expiry(underlying))
-
-
-@router.get("/market/ideas")
-async def option_ideas(engine: EngineDep, underlying: str = "BTC", expiry: float | None = None) -> dict[str, Any]:
-    return await engine.desk.ideas(underlying, expiry or engine.desk.default_expiry(underlying))
-
-
-@router.get("/market/regime")
-def regime(engine: EngineDep, underlying: str = "BTC", expiry: float | None = None) -> dict[str, Any]:
-    return engine.desk.regime(underlying, expiry)
-
-
-@router.get("/market/bars")
-def bars(engine: EngineDep, underlying: str = "BTC", limit: int = 672) -> dict[str, Any]:
-    symbol = PERPETUALS.get(underlying, "BTCUSD")
-    return {"symbol": symbol, "interval": "15m", "bars": engine.feed.bars(symbol, min(max(limit, 10), 3000))}
 
 
 class Preview(BaseModel):

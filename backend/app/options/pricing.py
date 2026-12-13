@@ -183,20 +183,3 @@ def reprice(kind: str, strike: float, spot: float, move_pct: float, iv: float, h
     hours before expiry the clock is the larger of the two terms on anything that does not move.
     """
     return bs_price(kind, spot * (1 + move_pct / 100), strike, iv, max(0.0, hours_left - minutes_ahead / 60))
-
-
-def multiple_at_move(
-    kind: str, strike: float, paid: float, spot: float, move_pct: float, iv: float,
-    hours_left: float, minutes_ahead: float, exit_haircut_pct: float = 0.0,
-) -> float | None:
-    """`reprice` as a multiple of what was paid, after giving `exit_haircut_pct` back to the book on
-    the way out. None when there is nothing to compare with.
-
-    The haircut is not a detail. Buying at the ask and selling at the bid on a contract quoting
-    8/10 is a 20% round trip before anything happens, and a scan that prices the exit at the mark
-    reports a 10x where the book pays 8x.
-    """
-    if paid <= 0:
-        return None
-    value = reprice(kind, strike, spot, move_pct, iv, hours_left, minutes_ahead) * (1 - exit_haircut_pct / 100)
-    return value / paid

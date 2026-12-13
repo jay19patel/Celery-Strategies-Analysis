@@ -27,12 +27,11 @@ from typing import Any
 
 from sqlmodel import col, select
 
-from app.analysis import resample
-from app.analysis.service import MarketDesk, candles
 from app.core.db import session
 from app.core.events import EventHub
 from app.core.models import SignalLog, Structure
 from app.errors import BrokerError, Refused
+from app.market import resample
 from app.market.options import PERPETUALS
 from app.settings import Settings
 from app.strategies import registry
@@ -45,15 +44,12 @@ from app.trading.service import TradingService
 log = logging.getLogger(__name__)
 
 BASE_READ = 3_400  # minutes: enough for the longest lookback (200 x 15m) plus slack for holes
-FLOW_MINUTES = 5  # the tape is read in 5-minute bars, the timeframe the flow strategies trade
-BIAS_GATE = 0.5  # a day's bias this strong refuses a signal against it
 FUNDING_HOURS = 8.0  # Delta charges funding every eight hours
 
 
 class StrategyRunner:
-    def __init__(self, trading: TradingService, market: MarketDesk, settings: Any, hub: EventHub) -> None:
+    def __init__(self, trading: TradingService, settings: Any, hub: EventHub) -> None:
         self.trading = trading
-        self.market = market
         self.settings: Any = settings
         self.hub = hub
         self.lab = Lab(trading, settings)  # every signal traded on its own, whatever the account does with it
@@ -113,9 +109,6 @@ class StrategyRunner:
             if decision.side and name in stopped:
                 self._readout(name, symbol, bar_time, decision, f"{decision.reason} — not taken: stopped out on {symbol} earlier today")
                 continue
-            if decision.side and (against := await self._against_bias(underlying, decision.side)):
-                self._readout(name, symbol, bar_time, decision, f"{decision.reason} — {against}")
-                continue
             if decision.side and not s.strategy_brokers(name):
                 self._readout(name, symbol, bar_time, decision, f"{decision.reason} — not traded: no broker with automatic entries on takes it (lab only)")
                 continue  # it must not take the slot from a strategy that trades
@@ -147,11 +140,7 @@ class StrategyRunner:
             spread = 100 * (perp.stats["ask"] - perp.stats["bid"]) / perp.mark
         return Context(
             symbol=symbol, underlying=underlying, interval=strategy.interval,
-            candles=candles(bars[-strategy.lookback:]),
-            outlook=await self.market.outlook(underlying) if strategy.wants_outlook else {},
-            structure=await self.market.structure(underlying) if strategy.wants_structure else {},
-            flow=await self.market.flow(underlying, FLOW_MINUTES) if strategy.wants_flow else {},
-            bias=await self.market.bias(underlying) if strategy.wants_bias else {},
+            candles=resample.candles(bars[-strategy.lookback:]),
             cost_pct=2 * rate.taker * 100 + spread + self._funding_pct(underlying, strategy.max_hold_hours),
         )
 
@@ -166,16 +155,6 @@ class StrategyRunner:
                 col(Structure.closed_at) >= since,
             )).all()
         return {strategy for strategy, reason in rows if reason.startswith("stop loss")}
-
-    async def _against_bias(self, underlying: str, side: str) -> str:
-        """Why a signal is refused for fighting a strong day bias, or "". Every strategy passes this,
-        the ones written before the bias existed included: a short into a day bid this hard is a
-        trade against the auction, whatever its own indicator said."""
-        b = await self.market.bias(underlying)
-        score = float(b.get("score") or 0.0) if b.get("ready") else 0.0
-        if (side == "sell" and score >= BIAS_GATE) or (side == "buy" and score <= -BIAS_GATE):
-            return f"not taken: today's bias is {b['label']} ({score:+.2f}), and this trade is against it"
-        return ""
 
     def _funding_pct(self, underlying: str, hold_hours: float) -> float:
         """Funding at the current rate for every payment a position held up to `hold_hours` could
