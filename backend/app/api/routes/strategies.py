@@ -48,7 +48,7 @@ def strategies(engine: EngineDep) -> dict[str, Any]:
         out.append(row | {
             "underlyings_on": [u for u in s.underlyings if s.strategy_on(name, u)],
             "brokers": s.strategy_brokers(name),
-            "record": (record := engine.trading.record(name)),  # what sizes it on paper: its lab trades, current version
+            "record": (record := engine.trading.record(name)),  # what sizes it: its closed automatic trades, current version
             "sizing": dict(zip(("scale", "why"), edge.scale(record, s.risk_per_trade_pct, False), strict=True)),
             "slippage_r": engine.trading.slippage_record(name),
             "latest": engine.runner.latest_for(name) if row["family"] == "perp" else [

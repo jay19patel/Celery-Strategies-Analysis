@@ -274,11 +274,12 @@ def test_a_log_line_is_one_json_object_with_its_ids() -> None:
     assert line["message"] == "stop moved on s1" and line["structure_id"] == "s1" and line["level"] == "warning"
 
 
-def test_the_lab_strategy_route_returns_the_detail(client: TestClient) -> None:
+def test_a_trades_track_is_served_with_its_candles_and_a_missing_trade_is_a_404(client: TestClient) -> None:
     from app import demo
 
     login(client)
     demo.seed()
-    body = client.get("/api/lab/demo_trend_breakout?days=30").json()
-    assert body["record"]["trades"] > 30 and body["trades"][0]["reason"]
-    assert set(body["sizing"]) == {"scale", "why"} and body["sizing"]["scale"] >= 0  # what the account sizes it at, and why
+    body = client.get("/api/trading/structures/demo-1/track").json()
+    assert body["interval"] == 300 and body["candles"] and body["stats"]["peak"]["pnl"] > body["stats"]["low"]["pnl"]
+    assert set(body["candles"][0]) == {"t", "open", "high", "low", "close", "pnl", "pnl_high", "pnl_low"}
+    assert client.get("/api/trading/structures/nope/track").status_code == 404

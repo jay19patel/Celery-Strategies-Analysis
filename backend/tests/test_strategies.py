@@ -12,7 +12,7 @@ from app.strategies.iron_condor import IronCondor
 from tests.conftest import load_quotes
 
 SPOT = 80_331.1
-STRIKE_RULES = [n for n in registry.names("options") if n != "expiry_hero"]  # it builds from the context: test_option_buyers
+STRIKE_RULES = [n for n in registry.names("options") if n not in ("expiry_hero", "btc_multi_expiry")]  # these build from the context: test_option_buyers, test_multi_expiry
 
 
 def build(key: str, quotes: list, spot: float = SPOT) -> Plan | None:

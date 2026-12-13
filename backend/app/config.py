@@ -20,8 +20,6 @@ class Config(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILES, extra="ignore")
 
     db_path: str = str(BACKEND_DIR / "data" / "tradebuddy.db")
-    host: str = "127.0.0.1"
-    port: int = 8000
     log_level: str = "INFO"
     # One JSON object per log line (the production launcher sets it), so a trade's every line can be
     # found by its structure or decision id; plain text for development.

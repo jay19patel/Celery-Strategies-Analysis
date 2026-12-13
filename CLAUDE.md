@@ -16,7 +16,7 @@ Two independent apps:
   WebSocket connects to the backend's `/ws` directly.
 
 **Paper is active and auto-trading by default. Delta is opt-in, on demo by default, and its
-auto-trading is off at every engine start; a strategy reaches Delta only with its own `live` switch, paper only with its `paper` switch (off: lab only).**
+auto-trading is off at every engine start; a strategy reaches Delta only with its own `live` switch, paper only with its `paper` switch.**
 Runtime settings (31) live in SQLite and are edited on the Settings page; each strategy's
 own numbers are its `Params`, edited on the Strategies page. `.env` holds only process bootstrap. No Celery, Redis or Postgres: one process, one writer (`docs/review/04_target_architecture.md`).
 
@@ -68,10 +68,9 @@ Delta REST (chain every 30s, bars 5m) ─┴─► MarketFeed ─► Desk (chain
   strategies' decision cycle. `runner.py` — the perpetual strategies. `risk.py` — the trading day,
   halts, the kill switch, reconciliation blocks and the portfolio rules. `reconcile.py` — Delta's
   positions against the desk. `edge.py` — each strategy's measured edge in R and the size it earns.
-  `lab.py` — the strategy lab: every signal of every strategy traded on its own (no broker; a
-  position another strategy holds blocks nothing), each strategy on its own paper account of
-  `paper_starting_balance`, sized like the paper broker, at the account's exits, so strategies are
-  compared on all they said; the Strategy Lab page, and a page per strategy with every signal it gave.
+  `track.py` — a trade's track: 5-minute candles of the price it was held through and the P&L it
+  showed (the guard's own readings, opening and closing fills included), how high and low that went
+  and when; shown in the position's detail.
 - `app/brokers/` — a broker executes one leg (IOC limit) and reports its account; structures are the
   trading service's, recorded the same way for both brokers.
 - `app/notify/` — Telegram and email, fed by events; the daily report.
@@ -96,7 +95,9 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
    (`TradingService.valuation`). Without a fresh quote on every leg, the guard decides nothing but
    the expiry rules. A stop holds `STOP_CONFIRM_CHECKS` (3) checks in a row unless the spot is past a
    breakeven. A defined-risk credit (spread, condor, butterfly) is held to settlement —
-   no stop, take profit or time exit: its worst case is its wings and it was sized on that. On Delta a
+   no stop, take profit or time exit: its worst case is its wings and it was sized on that. A strategy
+   may give its structure its own exit time (`Plan.exit_at`, kept as `Structure.exit_at`): the guard
+   closes it at the market then, and a leg of a later expiry is never settled at intrinsic. On Delta a
    perpetual's stop is also left with the exchange at entry; if it cannot be placed the position is closed.
 8. **Absence over staleness.** A perpetual price older than 30s or an option quote older than 120s
    is no price; nor is a pulled book — an option side further from its mark than 60% of it and 0.05%
@@ -111,8 +112,9 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
     `Decision` row with what it saw, every strategy it considered and why each was dropped,
     and what each broker did. A skip before any broker is not stored.
 12. **Bounded, for years of uptime.** Ticks are never stored. Bars (15m a year, 1m 30 days) and
-    option-chain snapshots (`data/chains/`, 90 days) are kept for backtests; events 30 days,
-    warnings and errors 90, decisions and lab trades 90. No in-memory cache
+    option-chain snapshots (`data/chains/`, 90 days) are kept for backtests; a trade's track (`TradeCandle`)
+    is kept with the trade; events 30 days,
+    warnings and errors 90, decisions and signals 90. No in-memory cache
     is keyed by something that grows forever (an option listing, a client address); the Delta product
     cache is bounded. A skip is shown live and never stored. Market history is stored only from the
     live exchange: testnet prints never enter it.
@@ -120,8 +122,8 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
     live; elsewhere it is sized on a move of three expected moves, not on its stop.
 14. **Size follows a measured edge.** Every fee is charged with India's 18% GST. Automatic entries
     risk `risk_per_trade_pct` times `TradingService.risk_scale`, read on the strategy's current
-    `version` only — on paper from its lab record (every signal it gave, `TradingService.record`),
-    on real money from the account's own trades (`account_record`): a strategy proven losing over
+    `version` only, from its closed automatic trades on every broker (`TradingService.record`: paper
+    trades count, so paper is where an edge is shown): a strategy proven losing over
     30+ trades (its whole 95% range in R below zero),
     or still losing on average after 50, gets nothing; one proven winning — with at least 5 losses
     in its record — a quarter Kelly on the low end of the range (1-2x); and on Delta live anything
@@ -182,7 +184,7 @@ invalidates in `lib/live.tsx`.
 
 ```bash
 make dev                   # backend :8000 + dashboard :3000, hot reload (dev-backend / dev-frontend alone)
-make demo                  # sample trades on Performance and the Strategy Lab (demo-clear removes them)
+make demo                  # two sample trades with tracks on Performance (demo-clear removes them)
 make docker                # backend only, in Docker (docker-compose.yml); data in the tradebuddy-data volume
 make install               # .venv with the backend, npm install for the dashboard
 make check                 # ruff, eslint, tsc, pytest

@@ -173,13 +173,3 @@ def bs_price(kind: str, spot: float, strike: float, iv: float, hours: float) -> 
     if kind == "call":
         return spot * norm_cdf(d1) - strike * norm_cdf(d2)
     return strike * norm_cdf(-d2) - spot * norm_cdf(-d1)
-
-
-def reprice(kind: str, strike: float, spot: float, move_pct: float, iv: float, hours_left: float, minutes_ahead: float) -> float:
-    """What the contract is worth once the underlying has moved `move_pct` over `minutes_ahead`.
-
-    BOTH halves of the trade: the move pays (gamma) and the clock takes (theta). A figure that
-    moved the spot without also moving the clock is a brochure, not an estimate — and in the last
-    hours before expiry the clock is the larger of the two terms on anything that does not move.
-    """
-    return bs_price(kind, spot * (1 + move_pct / 100), strike, iv, max(0.0, hours_left - minutes_ahead / 60))

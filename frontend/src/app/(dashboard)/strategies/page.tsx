@@ -213,7 +213,7 @@ function StrategyCard({
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant={on ? "profit" : "default"}>{on ? "on" : "off"}</Badge>
           <Badge variant={s.config.live ? "solid" : "outline"}>
-            {[s.config.paper && "paper", s.config.live && "live"].filter(Boolean).join(" + ") || "lab only"}
+            {[s.config.paper && "paper", s.config.live && "live"].filter(Boolean).join(" + ") || "no broker"}
           </Badge>
           {s.interval && <Badge variant="outline" className="num">{s.interval}</Badge>}
           {s.risk && <Badge variant={s.risk === "defined" ? "primary" : "warn"}>{s.risk} risk</Badge>}
@@ -225,7 +225,7 @@ function StrategyCard({
       <CardContent className="mt-auto space-y-3 pt-0 text-xs">
         <div className="grid grid-cols-2 gap-2 rounded-lg bg-secondary/60 p-2.5 text-[11px] sm:grid-cols-4">
           <div>
-            <div className="text-muted-foreground">Signals measured</div>
+            <div className="text-muted-foreground">Trades measured</div>
             <div className="num font-semibold">{s.record.trades_r}</div>
           </div>
           <div>
@@ -276,7 +276,7 @@ function StrategyCard({
           <div className="min-w-0">
             <div className="text-[12.5px] font-medium">Trade on paper</div>
             <p className="text-[11px] text-muted-foreground">
-              Off, it opens nothing on the paper account and is still measured in the Strategy Lab.
+              Off, it opens nothing on the paper account.
             </p>
           </div>
           {busy("paper") ? (

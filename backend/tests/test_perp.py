@@ -14,7 +14,6 @@ from app.settings import StrategyConfig
 from app.strategies.base import Context, Decision, Strategy
 from app.trading.guard import Guard
 from app.trading.runner import StrategyRunner
-from tests.conftest import lab_trades
 
 PRICE = 80_000.0
 
@@ -222,18 +221,16 @@ async def test_a_measured_expectancy_beats_a_farther_target(perp: Any, monkeypat
     assert held["strategy"] == "slow"
 
 
-async def test_a_lab_only_strategy_trades_nowhere_and_leaves_the_slot_to_one_that_trades(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-
-    lab_only, trades = Always("lab_only", 3.0), Always("trades", 1.5)
-    s = use(monkeypatch, perp, lab_only, trades)
-    s = s.model_copy(update={"strategies": s.strategies | {"lab_only": StrategyConfig(enabled=True, paper=False)}})
-    assert s.strategy_brokers("lab_only") == [] and s.strategy_brokers("trades") == ["paper"]
+async def test_a_strategy_switched_to_no_broker_trades_nowhere_and_leaves_the_slot_to_one_that_trades(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    idle, trades = Always("idle", 3.0), Always("trades", 1.5)
+    s = use(monkeypatch, perp, idle, trades)
+    s = s.model_copy(update={"strategies": s.strategies | {"idle": StrategyConfig(enabled=True, paper=False)}})
+    assert s.strategy_brokers("idle") == [] and s.strategy_brokers("trades") == ["paper"]
     runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
     await runner._symbol("BTC", s)
     [held] = perp.trading.structures("open")
     assert held["strategy"] == "trades"
-    assert "lab only" in runner.latest[("lab_only", "BTCUSD")]["reason"]
-    assert {t["strategy"] for t in lab_trades()} == {"lab_only", "trades"}  # both still measured
+    assert "no broker with automatic entries on takes it" in runner.latest[("idle", "BTCUSD")]["reason"]
 
 
 async def test_a_strategy_switched_off_for_a_symbol_is_not_evaluated_there(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -474,35 +471,6 @@ async def test_a_strategy_stopped_out_today_is_not_re_entered_on_that_symbol(per
     assert await runner._symbol("BTC", s) == "BTCUSD: no signal"
     assert not perp.trading.structures("open")
     assert "stopped out on BTCUSD earlier today" in runner.latest[("again", "BTCUSD")]["reason"]
-
-
-async def test_the_lab_trades_every_signal_the_account_took_lost_the_slot_or_refused(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The account takes one; the lab measures all of them, and says what the account did with each."""
-    from app.trading import service as service_mod
-
-    monkeypatch.setattr(service_mod, "per_strategy", lambda broker: False)  # one position per symbol: the other is refused
-
-    slow, best = Always("slow", 1.5), Always("best", 3.0)
-    s = use(monkeypatch, perp, slow, best)
-    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
-    await runner._symbol("BTC", s)
-    rows = {t["strategy"]: t for t in lab_trades()}
-    assert set(rows) == {"slow", "best"} and all(t["status"] == "open" for t in rows.values())
-    assert rows["best"]["taken"] and not rows["slow"]["taken"]
-    assert "one per" in rows["slow"]["note"]
-
-
-async def test_a_lab_that_fails_never_costs_the_account_its_entry(perp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The lab writes to the database on every signal; if that breaks, the real trade still opens."""
-    best = Always("best", 3.0)
-    s = use(monkeypatch, perp, best)
-    runner = StrategyRunner(perp.trading, lambda: s, perp.hub)
-
-    def broken(*_a: Any, **_k: Any) -> None:
-        raise RuntimeError("database is locked")
-
-    monkeypatch.setattr(runner.lab, "perp", broken)
-    assert "opened" in await runner._symbol("BTC", s) and not lab_trades()
 
 
 def test_a_margin_target_sizes_a_perpetual_on_the_capital_it_uses_and_a_wide_stop_still_shrinks_it() -> None:

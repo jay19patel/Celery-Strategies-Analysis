@@ -68,6 +68,9 @@ class Structure(SQLModel, table=True):
     initial_stop: float | None = None
     peak_price: float | None = None
     stop_moves: int = 0
+    # An options structure the strategy closes at the market from this time, before `expiry` (its legs may
+    # expire on different days): the guard's time exit, and no settlement of a leg that has not expired.
+    exit_at: float | None = None
     # The fill against the price decided on, in R of the worst case: > 0 better than planned. A
     # perpetual's against its signal close, a structure's against its plan's prices; None for a click.
     slippage_r: float | None = None
@@ -87,6 +90,24 @@ class Leg(SQLModel, table=True):
     exit_price: float | None = None
     entry_fee: float = 0.0
     exit_fee: float = 0.0
+    expiry: float | None = None  # this contract's own expiry, when it differs from the structure's
+
+
+class TradeCandle(SQLModel, table=True):
+    """A trade's track (`trading.track`): one 5-minute candle of the price it was held through, from its
+    fill in to its fill out, with the P&L it showed in that time. Kept with the trade."""
+
+    structure_id: str = Field(primary_key=True, foreign_key="structure.id")
+    t: int = Field(primary_key=True)  # the candle's open, unix seconds, on the 5-minute clock
+    open: float
+    high: float
+    low: float
+    close: float
+    pnl: float  # the last P&L read in the candle
+    pnl_high: float
+    pnl_high_at: float
+    pnl_low: float
+    pnl_low_at: float
 
 
 class OrderRecord(SQLModel, table=True):
@@ -123,7 +144,6 @@ class Decision(SQLModel, table=True):
     spot: float | None = None
     regime: Any = Field(default=None, sa_column=Column(JSON))
     candidates: Any = Field(default=None, sa_column=Column(JSON))
-    ai: Any = Field(default=None, sa_column=Column(JSON))
     orders: Any = Field(default=None, sa_column=Column(JSON))  # per broker: structure id or refusal
 
 
@@ -175,45 +195,3 @@ class SignalLog(SQLModel, table=True):
     target: float | None = None
     rr: float | None = None
     orders: Any = Field(default=None, sa_column=Column(JSON))
-
-
-class LabTrade(SQLModel, table=True):
-    """One strategy's signal traded on its own (`trading.lab`): never sent to a broker, never in an
-    account. Every signal is one, whether the account took it or not, so strategies are measured
-    on all they said, not only on what won the slot. Kept `DECISION_RETENTION_DAYS`."""
-
-    id: str = Field(primary_key=True)  # perp: "<strategy>:<symbol>:<bar_time>", the runner's request id
-    strategy: str = Field(index=True)
-    family: str  # perp | options
-    underlying: str = Field(index=True)
-    direction: int  # +1 long the underlying, -1 short, 0 neutral
-    status: str = Field(default="open", index=True)  # open | closed
-    opened_at: float = Field(index=True)
-    closed_at: float | None = None
-    note: str = ""  # what the account did with the same signal, when it did not take it
-    reason: str = ""  # why the strategy gave the signal: its own words, as the account would have been told
-    exit_reason: str = ""
-    r: float | None = None  # the result in multiples of the risk, after costs
-    pnl_pct: float | None = None  # perp: % of notional; options: % of the worst case
-    version: int = 1  # the strategy's `version` when the signal fired: sizing reads the current one only
-    qty: float = 0.0  # perp: contracts; options: lots — what the strategy's own account took
-    margin: float = 0.0  # what the open trade holds of that account (a perp's margin, an option's worst case)
-    risk_cash: float = 0.0  # what 1R is in money on that size: pnl = r x risk_cash
-    # perp
-    symbol: str = ""
-    entry: float | None = None
-    stop: float | None = None
-    initial_stop: float | None = None
-    target: float | None = None
-    peak: float | None = None
-    cost_pct: float = 0.0  # fees both ways, the spread and funding: what a result is charged
-    fee_pct: float = 0.0  # fees both ways alone: where the guard puts a trailed stop's break-even
-    trails: bool = True
-    until: float | None = None  # the strategy's time limit
-    exit_price: float | None = None
-    # options: one lot, priced where the plan would fill
-    expiry: float | None = None
-    legs: Any = Field(default=None, sa_column=Column(JSON))  # [{symbol, kind, strike, side, units, price}]
-    worst_case: float | None = None  # per lot, fees included (`assess.unit_risk`)
-    fees: float = 0.0
-    settle: bool = False  # a defined-risk credit: held to settlement, as the guard holds it

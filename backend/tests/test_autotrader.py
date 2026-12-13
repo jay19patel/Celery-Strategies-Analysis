@@ -15,7 +15,6 @@ from app.core.models import Structure
 from app.settings import Settings, StrategyConfig
 from app.strategies import registry
 from app.trading.autotrader import AutoTrader, lots_for_risk
-from tests.conftest import lab_trades
 
 OPEN_GATE = {"min_credit_width_pct": 0, "min_pop_pct": 0}
 
@@ -84,27 +83,18 @@ async def test_lots_never_exceed_what_the_thinnest_leg_shows(env: Any) -> None:
     assert st.qty == d["orders"]["paper"]["qty"] == 2
 
 
-async def test_a_strategy_whose_slot_is_taken_opens_nothing_but_is_still_evaluated_for_the_lab(env: Any) -> None:
+async def test_a_strategy_whose_slot_is_taken_opens_nothing_and_another_may_still_be_picked(env: Any) -> None:
     first = (await (auto := make(env)).decide("BTC", ["paper"]))["strategy"]
     d = await auto.decide("BTC", ["paper"])
     status = {c["strategy"]: c.get("status", "") for c in d["candidates"]}
     assert status[first].startswith("no room") and d["strategy"] != first  # never the same strategy twice on an underlying
 
-    lab = lab_trades()
-    assert lab and any(t["taken"] for t in lab)  # the first pass's pick, which the account opened
-    passed = [c["strategy"] for c in d["candidates"] if c.get("status") == "candidate"]
-    assert {t["strategy"] for t in lab} >= set(passed)  # every structure its own rules passed is in the lab
 
-
-async def test_the_lab_trades_every_structure_on_its_own_account_even_when_no_broker_auto_trades(env: Any) -> None:
-
+async def test_with_no_broker_auto_trading_the_strategies_are_still_read_and_nothing_opens(env: Any) -> None:
     auto = make(env)
     d = await auto.decide("BTC", [])
     assert d["action"] == "skip" and "off on every active broker" in d["reason"] and not opened()
-    trades = lab_trades()
-    assert trades and not any(t["taken"] for t in trades)
-    budget = 1000 * env.settings().risk_per_trade_pct / 100
-    assert any(t["qty"] > 0 for t in trades) and all(t["risk_cash"] <= budget + 1e-9 for t in trades)  # each on its own 1,000
+    assert any(c.get("status") == "switched to trade on no broker" for c in d["candidates"])  # shown live, with why
 
 
 async def test_an_automatic_position_takes_its_own_strategys_slot_on_the_underlying_and_no_ones_else(env: Any) -> None:

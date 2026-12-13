@@ -37,7 +37,6 @@ from app.settings import Settings
 from app.strategies import registry
 from app.strategies.base import Context, Decision, Strategy, net_rr
 from app.trading.edge import MIN_TRADES
-from app.trading.lab import Lab, trade_id
 from app.trading.risk import day_start, trading_day
 from app.trading.service import TradingService
 
@@ -52,7 +51,6 @@ class StrategyRunner:
         self.trading = trading
         self.settings: Any = settings
         self.hub = hub
-        self.lab = Lab(trading, settings)  # every signal traded on its own, whatever the account does with it
         self.evaluated: dict[tuple[str, str], int] = {}  # (strategy, symbol) -> last bar decided on
         self.latest: dict[tuple[str, str], dict[str, Any]] = {}  # the live readout for the dashboard
         self.history: dict[tuple[str, str], tuple[int, list[dict[str, Any]]]] = {}  # (symbol, interval) -> (newest 15m bar, folded)
@@ -100,17 +98,11 @@ class StrategyRunner:
                 self._readout(name, symbol, bar_time, None, f"error: {type(exc).__name__}: {exc}")
                 self._log(strategy, symbol, bar_time, Decision(None, str(exc)[:500]), "error")
                 continue
-            if decision.side:
-                try:  # the lab measures; it must never cost the account the entry below
-                    self.lab.perp(strategy, symbol, underlying, bar_time, decision, ctx.cost_pct,
-                                  await self.trading.desk.contract_value(symbol), self.trading.desk.cached_fee(symbol).taker)
-                except Exception:
-                    log.exception("lab_failed strategy=%s symbol=%s", name, symbol)
             if decision.side and name in stopped:
                 self._readout(name, symbol, bar_time, decision, f"{decision.reason} — not taken: stopped out on {symbol} earlier today")
                 continue
             if decision.side and not s.strategy_brokers(name):
-                self._readout(name, symbol, bar_time, decision, f"{decision.reason} — not traded: no broker with automatic entries on takes it (lab only)")
+                self._readout(name, symbol, bar_time, decision, f"{decision.reason} — not traded: no broker with automatic entries on takes it")
                 continue  # it must not take the slot from a strategy that trades
             self._readout(name, symbol, bar_time, decision, decision.reason)
             if decision.side:
@@ -226,8 +218,6 @@ class StrategyRunner:
         return f"{symbol}: {best_name} {best.side} -> {'opened' if opened else 'not opened'}"
 
     def _readout(self, name: str, symbol: str, bar_time: int, decision: Decision | None, reason: str) -> None:
-        if decision and decision.side:
-            self.lab.note(trade_id(name, symbol, bar_time), reason)
         self.latest[(name, symbol)] = {
             "strategy": name, "symbol": symbol, "bar_time": bar_time, "at": time.time(), "reason": reason,
             "decision": decision.to_dict() if decision and decision.side else None,

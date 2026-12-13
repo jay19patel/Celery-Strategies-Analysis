@@ -31,11 +31,11 @@ from app.core.models import (
     DayRisk,
     Decision,
     EventLog,
-    LabTrade,
     Leg,
     OrderRecord,
     SignalLog,
     Structure,
+    TradeCandle,
 )
 from app.core.scheduler import Scheduler
 from app.errors import AppError, BrokerError, Refused, SettingsError
@@ -56,7 +56,6 @@ from app.settings import (
 from app.trading.autotrader import INTERVAL_MINUTES, AutoTrader
 from app.trading.desk import Desk
 from app.trading.guard import Guard
-from app.trading.lab import Lab
 from app.trading.reconcile import Reconciler
 from app.trading.risk import halt_reason, kill_state, reconcile_reason, set_halt, set_kill
 from app.trading.runner import StrategyRunner
@@ -97,7 +96,6 @@ class Engine:
         self.reconciler = Reconciler(self.brokers, self.settings, self.hub)
         self.auto = AutoTrader(self.desk, self.trading, self.settings, self.hub)
         self.runner = StrategyRunner(self.trading, self.settings, self.hub)
-        self.lab = Lab(self.trading, self.settings)
         self.notifier = Notifier(self.settings)
         self.hub.subscribe("notifier", self.notifier.on_event)
         self._lock_file: Any = None
@@ -152,7 +150,6 @@ class Engine:
         sch.every("guard.structures", "Exits: take profit, stop loss, expiry", 5, self.guard.check_structures)
         sch.every("guard.daily", "Daily loss limit", 30, self.guard.check_daily_loss, run_now=True)
         sch.every("paper.funding", "Funding on paper perpetuals (each 8h settlement)", 60, self.paper.charge_funding)
-        sch.every("lab.exits", "Strategy lab: every signal's own trade, closed at its exits", 10, self.lab.check)
         sch.every("auto.cycle", "Option strategies decision", INTERVAL_MINUTES * 60, self.auto.cycle)
         sch.every("reconcile", "Delta positions against the desk", RECONCILE_SECONDS, self.reconciler.run, run_now=True)
         sch.daily("report.daily", "Daily report", s.daily_report_hour, 0, s.day_timezone, self.scheduled_report)
@@ -296,7 +293,6 @@ class Engine:
             events += s.exec(delete(EventLog).where(col(EventLog.ts) < now - logstore.KEEP_DAYS * 86_400)).rowcount or 0
             decisions = s.exec(delete(Decision).where(col(Decision.ts) < now - DECISION_RETENTION_DAYS * 86_400)).rowcount
             s.exec(delete(SignalLog).where(col(SignalLog.ts) < now - DECISION_RETENTION_DAYS * 86_400))
-            s.exec(delete(LabTrade).where(col(LabTrade.opened_at) < now - DECISION_RETENTION_DAYS * 86_400))
             s.commit()
         bars = await asyncio.to_thread(self.feed.prune_bars)
         chains = await asyncio.to_thread(recorder.prune, self.chain_dir)
@@ -305,7 +301,7 @@ class Engine:
                 f"database gave back {db['freed_pages']} pages")
 
     async def reset_data(self) -> dict[str, int]:
-        """Every record of what the desk did — structures and their legs, orders, decisions, signals,
+        """Every record of what the desk did — structures, their legs and tracks, orders, decisions, signals,
         events, daily loss halts — deleted, and the paper
         account back to its starting balance. Settings, keys, the PIN and stored market history stay.
         Refused while any broker holds a structure: its legs would be orphaned, and on Delta they are
@@ -316,7 +312,7 @@ class Engine:
                     raise Refused(f"close every position first: {held.id} on {held.broker} is {held.status}")
                 deleted = {
                     model.__tablename__: s.exec(delete(model)).rowcount or 0
-                    for model in (Leg, OrderRecord, Structure, Decision, SignalLog, LabTrade, EventLog, DayRisk)
+                    for model in (Leg, OrderRecord, TradeCandle, Structure, Decision, SignalLog, EventLog, DayRisk)
                 }
                 s.commit()
             self.paper.reset()

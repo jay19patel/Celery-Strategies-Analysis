@@ -1,16 +1,16 @@
 "use client";
 
-// The main account's results: its balance in a line, then every closed trade cut any way (the same view
-// each lab strategy has), and any trade opens its detail.
+// The main account's results: its balance in a line, then every closed trade cut any way, and any
+// trade opens its own page (`/positions/[id]`).
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
 import { fromStructure } from "@/components/analysis/derive";
 import { ResultsSection } from "@/components/analysis/section";
-import { PositionDetail } from "@/components/positions/position-detail";
 import { Confirm } from "@/components/shared/confirm";
 import { PageHeader } from "@/components/shared/page";
 import { Empty, LoadError, Loading } from "@/components/shared/states";
@@ -23,7 +23,7 @@ import type { Accounts, Broker, SettingsResponse, Stats, StrategiesResponse, Str
 
 export default function PerformancePage() {
   const [broker, setBroker] = useState<Broker>("paper");
-  const [detail, setDetail] = useState<string | null>(null);
+  const router = useRouter();
   const accounts = useApi<Accounts>("/portfolio/accounts", { refreshInterval: 15_000 });
   const settings = useApi<SettingsResponse>("/settings");
   const catalog = useApi<StrategiesResponse>("/strategies");
@@ -82,7 +82,7 @@ export default function PerformancePage() {
           Switch it on in <Link href="/settings" className="text-primary hover:underline">Settings</Link>.
         </Empty>
       ) : (
-        <ResultsSection key={broker} trades={trades} tz={tz} onOpen={(t) => setDetail(t.id)} />
+        <ResultsSection key={broker} trades={trades} tz={tz} onOpen={(t) => router.push(`/positions/${encodeURIComponent(t.id)}`)} />
       )}
 
       {broker === "paper" && account && (
@@ -102,7 +102,6 @@ export default function PerformancePage() {
         </div>
       )}
 
-      <PositionDetail id={detail} onClose={() => setDetail(null)} />
     </>
   );
 }

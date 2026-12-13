@@ -2,7 +2,7 @@
 
 // The results of one account, cut any way: period, strategy, symbol, side, or a single day picked from
 // the chart or the calendar. Every view below the filters follows them, the trades table included; a
-// trade opens its detail. The main account (Performance) and each lab strategy show exactly this.
+// trade opens its detail.
 
 import { useMemo, useState } from "react";
 import { CalendarDays, Clock, Crosshair, Layers, LineChart, ListX, Scale, X } from "lucide-react";

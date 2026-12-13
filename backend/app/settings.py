@@ -43,7 +43,7 @@ class StrategyConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     enabled: bool = False
-    paper: bool = True  # may it trade on the paper account; off, it is measured in the lab only
+    paper: bool = True  # may it trade on the paper account
     live: bool = False  # may it trade on Delta too (still behind `auto_delta` and a measured edge)
     underlyings: list[Underlying] = Field(default_factory=list)  # empty: every enabled underlying
     params: dict[str, Any] = Field(default_factory=dict)  # only values that differ from the defaults

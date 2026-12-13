@@ -40,6 +40,11 @@ Subclass `OptionStrategy` (`app/strategies/base.py`). See `iron_condor.py` for t
   `app/options/regime.py`. A strategy needs `MIN_SCORE` (60) before it is built.
 - Override `expiry(ctx)` or `build(ctx, expiry)` only if it does not trade a strike rule on the
   nearest expiry in its window (see `expiry_hero.py`).
+- A structure whose legs expire on different days (see `btc_multi_expiry.py`) builds its own `Plan`.
+  `Plan.expiry` is the earliest leg's; the plan can also carry `exit_at` (the guard closes it at the
+  market from then), `take_profit_pct` (0: none), `stop_loss_pct` and `max_qty` (a cap on whole sets).
+  Its `required_checks` must leave out what is priced at one expiry (POP, edge) and set
+  `edge_gated = False`, or the auto-trader's `MIN_EDGE` refuses it. Keep its loss bounded: `risk` binds.
 
 Pricing, the checks, sizing, execution and exits are shared: a strategy file never touches them.
 

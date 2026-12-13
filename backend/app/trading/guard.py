@@ -41,6 +41,7 @@ from app.core.models import Leg, Structure
 from app.errors import BrokerError
 from app.options.pricing import LegSpec, payoff
 from app.settings import Settings
+from app.trading import track
 from app.trading.risk import kill_state, set_halt, start_day
 from app.trading.service import TradingService, exit_thresholds, held_to_settlement, is_directional
 
@@ -107,6 +108,8 @@ class Guard:
     def exit_reason(self, st: Structure, legs: list[Leg], s: Settings, now: float) -> str | None:
         if is_directional(st):
             return self._directional_exit(st, legs, now)
+        if st.exit_at is not None and st.exit_at <= now < st.expiry:  # the strategy's own time to be out
+            return f"time exit: {(st.expiry - now) / 60:.0f} min to expiry, the strategy's exit time"
         if now >= st.expiry:
             return "expired"
         minutes_left = (st.expiry - now) / 60
@@ -124,7 +127,7 @@ class Guard:
         pnl = value["pnl"]
         if pnl is None:
             return None
-        self._mark(st, pnl)
+        self._mark(st, pnl, value["spot"])
         if settle:
             return None
         tp, sl = exit_thresholds(st)
@@ -157,9 +160,9 @@ class Guard:
         quote = self.trading.book(legs[0].symbol) if legs else None
         if quote is None:
             return None
-        if (pnl := self.trading.valuation(st, legs)["pnl"]) is not None:
-            self._mark(st, pnl)
         mark, long = quote[2], legs[0].side == "buy"
+        if (pnl := self.trading.valuation(st, legs)["pnl"]) is not None:
+            self._mark(st, pnl, mark)
         stop, target = st.stop_price or 0.0, st.target_price or 0.0
         if (mark <= stop) if long else (mark >= stop):
             if st.initial_stop and stop != st.initial_stop:
@@ -170,13 +173,15 @@ class Guard:
         return None
 
     @staticmethod
-    def _mark(st: Structure, pnl: float) -> None:
+    def _mark(st: Structure, pnl: float, price: float | None) -> None:
+        """What closing now would book, kept on the structure and added to its track at `price`."""
         with session() as db:
             row = db.get(Structure, st.id)
             if row is not None and row.status == "open":
                 row.mark_pnl, row.marked_at = pnl, time.time()
                 db.add(row)
                 db.commit()
+                track.record(st.id, price, pnl)
 
     async def check_daily_loss(self) -> str:
         """The daily loss limit per broker, and the drawdown limit across all of them."""

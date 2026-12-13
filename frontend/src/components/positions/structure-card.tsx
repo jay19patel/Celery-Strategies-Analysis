@@ -1,13 +1,13 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
+import Link from "next/link";
 import { ListTree, Loader2, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import { useSWRConfig } from "swr";
 
 import { openCosts } from "@/components/positions/derive";
 import { Confirm } from "@/components/shared/confirm";
-import { PositionDetail } from "@/components/positions/position-detail";
 import { Pnl, Premium } from "@/components/shared/money";
 import { Notice } from "@/components/shared/states";
 import { KV } from "@/components/shared/stat";
@@ -95,7 +95,7 @@ export function ExitsDialog({ s, open, onOpenChange }: { s: Structure; open: boo
   const [tp, setTp] = useState(String(s.take_profit_pct));
   const [sl, setSl] = useState(String(s.stop_loss_pct));
   const [busy, setBusy] = useState(false);
-  const tpOk = Number(tp) >= 5 && Number(tp) <= 1000;
+  const tpOk = Number(tp) === 0 || (Number(tp) >= 5 && Number(tp) <= 1000);
   const slOk = Number(sl) >= 5 && Number(sl) <= 500;
   const base = s.kind === "credit" ? "max profit" : "debit paid";
   const save = async () => {
@@ -121,8 +121,8 @@ export function ExitsDialog({ s, open, onOpenChange }: { s: Structure; open: boo
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="tp">Take profit % of {base}</Label>
-            <Input id="tp" type="number" min={5} max={1000} value={tp} onChange={(e) => setTp(e.target.value)} className="num" aria-invalid={!tpOk} />
-            <p className="text-[11px] text-muted-foreground">5 – 1000</p>
+            <Input id="tp" type="number" min={0} max={1000} value={tp} onChange={(e) => setTp(e.target.value)} className="num" aria-invalid={!tpOk} />
+            <p className="text-[11px] text-muted-foreground">0 (none), or 5 – 1000</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="sl">Stop loss % of {s.kind === "credit" ? "credit" : "debit"}</Label>
@@ -151,7 +151,6 @@ export async function closeStructure(s: Structure): Promise<void> {
 
 export function StructureCard({ s }: { s: Structure }) {
   const [editing, setEditing] = useState(false);
-  const [details, setDetails] = useState(false);
   const pnl = s.live?.pnl ?? null;
   const costs = openCosts(s);
   // A position on the perpetual exits at its strategy's prices, not at a share of a premium: it has
@@ -172,12 +171,13 @@ export function StructureCard({ s }: { s: Structure }) {
           <Badge variant={s.broker === "delta" ? "primary" : "default"}>{s.broker}</Badge>
           <Badge variant={s.source === "auto" ? "primary" : "outline"}>{s.source}</Badge>
           {s.status !== "open" && <Badge variant={s.status === "error" ? "loss" : "warn"}>{s.status}</Badge>}
-          <Button variant="outline" size="xs" onClick={() => setDetails(true)}>
-            <ListTree /> Details &amp; orders
+          <Button asChild variant="outline" size="xs">
+            <Link href={`/positions/${encodeURIComponent(s.id)}`}>
+              <ListTree /> Details &amp; orders
+            </Link>
           </Button>
         </div>
       </CardHeader>
-      <PositionDetail id={details ? s.id : null} onClose={() => setDetails(false)} />
       <CardContent className="space-y-4">
         {s.error && <Notice tone="loss">{s.error}</Notice>}
         {/* What closing now would book, and what it is made of. */}

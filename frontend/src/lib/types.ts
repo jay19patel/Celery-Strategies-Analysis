@@ -331,6 +331,8 @@ export interface Structure {
   take_profit_usd: number | null;
   stop_loss_usd: number | null;
   held_to_settlement: boolean; // a capped credit: no stop, take profit or time exit
+  /** the strategy closes it at the market from this time, before `expiry` */
+  exit_at?: number | null;
   // A perpetual's exits as % from entry (positive is profit), and its trailing stop.
   stop_pct?: number | null;
   target_pct?: number | null;
@@ -619,106 +621,29 @@ export interface SignalRow {
   orders: Record<string, { structure_id?: string; status?: string; qty?: number; error?: string; refused?: string }> | null;
 }
 
-// -- fibonacci ------------------------------------------------------------------------------
-
-/** GET /lab — every strategy signal traded on its own (`backend/app/trading/lab.py`). */
-export interface LabStrategy {
-  strategy: string;
-  family: "perp" | "options";
-  trades: number;
+/** One 5-minute candle of a trade's track (`GET /trading/structures/{id}/track`): the price it was held
+ *  through, and the P&L it showed in that time. */
+export interface TrackCandle {
+  t: number;
   open: number;
-  wins: number;
-  win_rate: number | null;
-  avg_r: number | null;
-  total_r: number;
-  /** its own paper account: the starting balance, what it is worth now, the profit and its % */
-  start: number;
-  equity: number;
+  high: number;
+  low: number;
+  close: number;
   pnl: number;
-  return_pct: number;
-  profit_factor: number | null;
-  /** the deepest fall from the account's peak, % */
-  max_drawdown_pct: number;
-  best_r: number | null;
-  worst_r: number | null;
-  taken: number;
-  taken_r: number;
-  skipped: number;
-  skipped_r: number;
-  verdict: EdgeVerdict;
-  ci_low_r: number | null;
-  ci_high_r: number | null;
-  /** [closed_at, the account's equity] as each trade closed */
-  curve: [number, number][];
+  pnl_high: number;
+  pnl_low: number;
 }
 
-export interface LabPair {
-  a: string;
-  b: string;
-  /** how many times the two held the same coin at once */
-  overlaps: number;
-  same: number;
-  opposite: number;
-  /** each side's trades in those overlaps, counted once, and the money they made */
-  a_trades: number;
-  b_trades: number;
-  a_wins: number;
-  b_wins: number;
-  a_pnl: number;
-  b_pnl: number;
-}
-
-/** One lab trade, with everything its own detail shows (`GET /lab/{strategy}`). */
-export interface LabTrade {
-  id: string;
-  strategy: string;
-  family: "perp" | "options";
-  underlying: string;
-  symbol: string;
-  direction: number;
-  status: "open" | "closed";
-  opened_at: number;
-  closed_at: number | null;
-  /** why the strategy gave the signal */
-  reason: string;
-  /** what the real account did with the same signal, when it did not take it */
-  note: string;
-  exit_reason: string;
-  taken: boolean;
-  qty: number;
-  entry: number | null;
-  exit_price: number | null;
-  stop: number | null;
-  initial_stop: number | null;
-  target: number | null;
+export interface TrackPoint {
+  pnl: number;
+  /** in multiples of the worst case, when it is bounded */
   r: number | null;
-  pnl: number | null;
-  pnl_pct: number | null;
-  /** what 1R was in money on the size the account took */
-  risk_cash: number;
-  margin: number;
-  expiry: number | null;
-  legs: { symbol: string; kind: string; strike: number; side: "buy" | "sell"; size: number; price: number; contract_value: number }[] | null;
-  worst_case: number | null;
-  fees: number;
-  settle: boolean;
-  /** the strategy's account right after this trade closed */
-  equity_after?: number;
+  at?: number;
 }
 
-export interface LabDetail {
-  strategy: string;
-  days: number;
-  start: number;
-  record: LabStrategy | null;
-  /** what the account sizes it at (`edge.scale` on its lab record) */
-  sizing: { scale: number; why: string };
-  trades: LabTrade[];
-}
-
-export interface LabResponse {
-  days: number;
-  strategies: LabStrategy[];
-  pairs: LabPair[];
-  totals: { trades: number; open: number; taken: number; overlaps: number; opposite: number };
+export interface TradeTrack {
+  interval: number;
+  candles: TrackCandle[];
+  /** null: nothing was recorded (a trade from before tracking began) */
+  stats: { peak: TrackPoint & { at: number }; low: TrackPoint & { at: number }; now: TrackPoint; gave_back: number } | null;
 }

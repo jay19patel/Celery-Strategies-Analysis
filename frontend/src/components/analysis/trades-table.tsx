@@ -7,7 +7,6 @@ import { useMemo, useState } from "react";
 import { ChevronRight, History } from "lucide-react";
 
 import { duration, holdSeconds, reasonKind, type Trade } from "@/components/analysis/derive";
-import { R } from "@/components/lab/shared";
 import { Pnl } from "@/components/shared/money";
 import { Empty } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
@@ -42,7 +41,7 @@ function TradeCard({ t, onOpen }: { t: Trade; onOpen: () => void }) {
         </div>
         <div className="shrink-0 text-right">
           <Pnl value={t.pnl} className="text-[15px]" />
-          <div className="text-[11px]"><Ret t={t} />{t.r !== null && <> · <R v={t.r} /></>}</div>
+          <div className="text-[11px]"><Ret t={t} /></div>
         </div>
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -70,8 +69,7 @@ export function TradesTable({ rows, onOpen }: { rows: Trade[]; onOpen: (t: Trade
         (outcome === "all" || (outcome === "win" ? (t.pnl ?? 0) > 0 : (t.pnl ?? 0) <= 0))
         && (!needle || [t.label, t.underlying, t.ended, t.id, ...t.tags].join(" ").toLowerCase().includes(needle)));
   }, [rows, outcome, q]);
-  const many = new Set(rows.map((t) => t.strategy)).size > 1; // one strategy's page needs no strategy column
-  const withR = rows.some((t) => t.r !== null);
+  const many = new Set(rows.map((t) => t.strategy)).size > 1; // a single strategy needs no strategy column
   const pages = Math.max(1, Math.ceil(filtered.length / per));
   const current = Math.min(page, pages);
   const shown = filtered.slice((current - 1) * per, current * per);
@@ -120,7 +118,6 @@ export function TradesTable({ rows, onOpen }: { rows: Trade[]; onOpen: (t: Trade
                 <TableHead className="text-right">In → out</TableHead>
                 <TableHead className="text-right">Net P&L</TableHead>
                 <TableHead className="text-right">Return</TableHead>
-                {withR && <TableHead className="text-right">R</TableHead>}
                 <TableHead>Held</TableHead>
                 <TableHead>Ended</TableHead>
               </TableRow>
@@ -142,7 +139,6 @@ export function TradesTable({ rows, onOpen }: { rows: Trade[]; onOpen: (t: Trade
                   <TableCell className="num text-right text-muted-foreground">{t.entry === null ? "—" : `${price(t.entry)} → ${price(t.exit)}`}</TableCell>
                   <TableCell className="text-right"><Pnl value={t.pnl} /></TableCell>
                   <TableCell className="text-right"><Ret t={t} /></TableCell>
-                  {withR && <TableCell className="text-right"><R v={t.r} /></TableCell>}
                   <TableCell className="text-muted-foreground">{duration(holdSeconds(t))}</TableCell>
                   <TableCell><Badge title={t.ended}>{reasonKind(t.ended)}</Badge></TableCell>
                 </TableRow>

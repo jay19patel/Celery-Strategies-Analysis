@@ -26,7 +26,7 @@ from sqlmodel import col, func, select
 from app.brokers.base import Broker, Fill, LegOrder
 from app.core.db import session
 from app.core.events import EventHub
-from app.core.models import Bar, LabTrade, Leg, OrderRecord, Structure
+from app.core.models import Bar, Leg, OrderRecord, Structure
 from app.errors import BrokerError, BrokerTimeout, NotFound, Refused
 from app.market import resample
 from app.market.feed import MarketFeed
@@ -44,7 +44,7 @@ from app.options.strategies import Plan, describe
 from app.settings import Settings
 from app.strategies import registry
 from app.strategies.base import DEFAULT_HOLD_HOURS
-from app.trading import edge
+from app.trading import edge, track
 from app.trading.desk import Desk
 from app.trading.risk import (
     AUTO_SOURCES,
@@ -131,12 +131,13 @@ def exit_thresholds(st: Structure) -> tuple[float | None, float | None]:
     directional position's are what its target and stop prices are worth."""
     if is_directional(st):
         return st.max_profit, None if st.max_loss is None else -st.max_loss
+    take = lambda base: base * st.take_profit_pct / 100 if st.take_profit_pct > 0 else None  # noqa: E731  0: the strategy takes none
     if st.entry_cash > 0:
         base = st.max_profit if st.max_profit is not None else st.entry_cash
-        return base * st.take_profit_pct / 100, -st.entry_cash * st.stop_loss_pct / 100
+        return take(base), -st.entry_cash * st.stop_loss_pct / 100
     if st.entry_cash < 0:
         debit = -st.entry_cash
-        return debit * st.take_profit_pct / 100, -debit * st.stop_loss_pct / 100
+        return take(debit), -debit * st.stop_loss_pct / 100
     return None, None
 
 
@@ -429,13 +430,13 @@ class TradingService:
                 id=sid, broker=broker, underlying=plan.underlying, strategy=plan.strategy, strategy_version=_version(plan.strategy),
                 source=source, status="opening",
                 expiry=plan.expiry, qty=qty, entry_spot=plan.spot, opened_at=time.time(), decision_id=decision_id,
-                request_id=request_id, margin=assessment["analysis"]["margin"], reason=reason[:500],
-                take_profit_pct=CREDIT_TAKE_PROFIT_PCT if credit else DEBIT_TAKE_PROFIT_PCT,
-                stop_loss_pct=CREDIT_STOP_LOSS_PCT if credit else DEBIT_STOP_LOSS_PCT,
+                request_id=request_id, margin=assessment["analysis"]["margin"], reason=reason[:500], exit_at=plan.exit_at,
+                take_profit_pct=plan.take_profit_pct if plan.take_profit_pct is not None else CREDIT_TAKE_PROFIT_PCT if credit else DEBIT_TAKE_PROFIT_PCT,
+                stop_loss_pct=plan.stop_loss_pct if plan.stop_loss_pct is not None else CREDIT_STOP_LOSS_PCT if credit else DEBIT_STOP_LOSS_PCT,
             )
             legs = [
                 Leg(structure_id=sid, idx=i, symbol=leg.symbol, kind=leg.kind, strike=leg.strike, side=leg.side,
-                    size=leg.ratio * qty, contract_value=leg.contract_value)
+                    size=leg.ratio * qty, contract_value=leg.contract_value, expiry=leg.expiry if leg.expiry != plan.expiry else None)
                 for i, leg in enumerate(plan.legs)
             ]
             self._save(st)  # before its legs: they reference it
@@ -477,6 +478,7 @@ class TradingService:
         st.max_profit, st.max_loss = a["max_profit"], a["max_loss"]
         st.margin = round(margin_required(specs, st.entry_spot or 0.0, a["max_loss"]), 6)
         self._save(st)
+        track.record(st.id, st.entry_spot, -st.fees, st.opened_at)
         what = "credit" if st.entry_cash > 0 else "debit"
         self.hub.publish(
             "StructureOpened",
@@ -528,19 +530,9 @@ class TradingService:
 
     @staticmethod
     def record(strategy: str) -> dict[str, Any]:
-        """What the strategy's lab trades have measured (`edge.measure`): every signal it gave, under its
-        current `version` (a changed rule earns its own record). It sizes paper entries: the account's own
-        trades are a subset of these, and the lab charges the spread and funding on top of the fees."""
-        with session() as db:
-            rs = db.exec(select(LabTrade.r).where(
-                LabTrade.strategy == strategy, col(LabTrade.r).is_not(None), func.coalesce(LabTrade.version, 1) == _version(strategy),
-            )).all()
-        return edge.measure([r for r in rs if r is not None])
-
-    @staticmethod
-    def account_record(strategy: str) -> dict[str, Any]:
         """What the strategy's automatic trades on every broker have measured (`edge.measure`), under
-        its current `version`. It sizes real money: only what the account itself did counts there."""
+        its current `version` (a changed rule earns its own record). It sizes every automatic entry, and
+        real money waits on it: paper trades count, so paper is where the edge is shown."""
         with session() as db:
             mine = db.exec(select(Structure.pnl, Structure.max_loss, Structure.margin).where(
                 Structure.strategy == strategy, Structure.source != "manual", Structure.status == "closed",
@@ -584,7 +576,7 @@ class TradingService:
                 day = trading_day(s.day_timezone, closed_at)
                 days[day] = days.get(day, 0.0) + (pnl or 0.0)
         real = broker == "delta" and s.is_real_money
-        e, why_edge = edge.scale(self.account_record(strategy) if real else self.record(strategy), s.risk_per_trade_pct, real)
+        e, why_edge = edge.scale(self.record(strategy), s.risk_per_trade_pct, real)
         d, why_dd = edge.drawdown_scale(edge.drawdown(equity, [p or 0.0 for p, _ in closed]))
         v, why_vol = self.vol_scale(underlying) if underlying else (1.0, "")
         k, why_streak = edge.streak_scale(days, trading_day(s.day_timezone), equity * s.risk_per_trade_pct / 100)
@@ -712,6 +704,7 @@ class TradingService:
         st.max_profit = round(abs((st.target_price or entry) - entry) * units - leg.entry_fee - exit_fee, 6)
         st.margin = round(entry * units / leverage, 6)
         self._save(st)
+        track.record(st.id, entry, -st.fees, st.opened_at)
         self.hub.publish(
             "StructureOpened",
             f"{self._title(st)} opened on {st.broker} at {entry:,.2f}: stop {st.stop_price:,.2f}, target {st.target_price:,.2f}",
@@ -856,7 +849,8 @@ class TradingService:
         return self.view(st, legs)
 
     async def settle_expired(self, sid: str) -> dict[str, Any]:
-        """Legs still held past expiry, settled at intrinsic value on the index."""
+        """Legs still held past expiry, settled at intrinsic value on the index. A leg of a later expiry (a
+        structure whose legs expire on different days) has not expired: it is closed at the market instead."""
         async with self.lock:
             st, legs = self._load(sid)
             if st.status not in ("open", "error"):
@@ -866,7 +860,7 @@ class TradingService:
                 raise Refused(f"no {st.underlying} price at expiry to settle {sid} at")
             b = self.brokers[st.broker]
             for leg in legs:
-                if leg.entry_price is None or leg.exit_price is not None:
+                if leg.entry_price is None or leg.exit_price is not None or (leg.expiry or st.expiry) > st.expiry:
                     continue
                 order = LegOrder(f"{st.id}{leg.idx}x", leg.symbol, "sell" if leg.side == "buy" else "buy", leg.size, 0.0, leg.contract_value)
                 price = intrinsic(leg.kind, leg.strike, spot)
@@ -875,6 +869,12 @@ class TradingService:
                 self._mark_order(order.client_order_id, fill=fill)
                 leg.exit_price, leg.exit_fee = fill.price, fill.fee
                 self._save(leg)
+            later = any(leg.entry_price is not None and leg.exit_price is None for leg in legs)  # the later-dated legs
+            if later and (problems := await self._exit(b, st, legs, "close", CLOSE_SLACK)):
+                st.status, st.error = "error", "the legs of a later expiry did not close: " + "; ".join(problems)
+                self._save(st)
+                self.hub.publish("StructureError", f"{self._title(st)} on {st.broker}: {st.error}", "error", structure_id=st.id, broker=st.broker)
+                return self.view(st, legs)
             self._finish(st, legs, "closed", f"settled at expiry on index {spot:,.2f}")
             self._closed_event(st)
             return self.view(st, legs)
@@ -950,8 +950,8 @@ class TradingService:
         return out
 
     async def update_exits(self, sid: str, take_profit_pct: float, stop_loss_pct: float) -> dict[str, Any]:
-        if not (5 <= take_profit_pct <= 1000 and 5 <= stop_loss_pct <= 500):
-            raise Refused("take profit must be 5-1000% and stop loss 5-500%")
+        if not ((take_profit_pct == 0 or 5 <= take_profit_pct <= 1000) and 5 <= stop_loss_pct <= 500):
+            raise Refused("take profit must be 0 (none) or 5-1000% and stop loss 5-500%")
         async with self.lock:  # the guard writes the same row
             st, legs = self._load(sid)
             if st.status not in ("open", "error"):
@@ -1127,6 +1127,8 @@ class TradingService:
         st.exit_spot = self.feed.spot(st.underlying)
         st.mark_pnl = None
         self._save(st)
+        if status == "closed":  # the track ends at the fill that closed it, with the P&L it booked
+            track.record(st.id, entered[0].exit_price if is_directional(st) and entered else st.exit_spot, st.pnl, st.closed_at)
 
     def _closed_event(self, st: Structure) -> None:
         self.hub.publish(

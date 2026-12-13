@@ -17,7 +17,7 @@ from sqlmodel import col, delete, select
 
 from app.brokers.base import Account, Fill, LegOrder
 from app.core.db import kv_get, kv_set, session
-from app.core.models import Leg, OrderRecord, PaperAccount, Structure
+from app.core.models import Leg, OrderRecord, PaperAccount, Structure, TradeCandle
 from app.errors import BrokerError, Refused
 from app.market.feed import MarketFeed
 from app.market.options import OPTION_SLIPPAGE, PERP_SLIPPAGE, UNDERLYING_OF
@@ -211,6 +211,7 @@ class PaperBroker:
             if ids:
                 s.exec(delete(Leg).where(col(Leg.structure_id).in_(ids)))
                 s.exec(delete(OrderRecord).where(col(OrderRecord.structure_id).in_(ids)))
+                s.exec(delete(TradeCandle).where(col(TradeCandle.structure_id).in_(ids)))
                 s.exec(delete(Structure).where(col(Structure.id).in_(ids)))
             s.exec(delete(PaperAccount))
             balance = self.settings().paper_starting_balance

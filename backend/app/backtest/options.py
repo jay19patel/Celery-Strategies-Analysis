@@ -3,7 +3,7 @@
 Every `STEP` seconds of recorded snapshots each option strategy does what the auto-trader does —
 picks its expiry, scores the regime there, builds its structure, and the desk assesses it with the
 strategy's own checks — on that snapshot and the stored bars before it, nothing later. A structure
-that passes is traded as the lab trades it: one lot priced where the plan fills, one open trade per
+that passes is traded as one lot priced where the plan fills, one open trade per
 strategy, a defined-risk credit held to settlement, a debit taking profit at `DEBIT_TAKE_PROFIT_PCT`
 on the touch, everything else settled at expiry on the recorded index. Results are in R of each
 trade's worst case, fees both ways included.
@@ -89,9 +89,11 @@ class Held:
     fees: float
     settle: bool
     edge: float
+    exit_at: float | None = None  # at its own time, not shifted: the strategy's forced exit, before `expiry`
+    take_profit_pct: float = DEBIT_TAKE_PROFIT_PCT  # 0: none
 
     def specs(self) -> list[LegSpec]:
-        return [LegSpec(x["kind"], x["strike"], x["side"], 1, x["price"], x["contract_value"]) for x in self.legs]
+        return [LegSpec(x["kind"], x["strike"], x["side"], x.get("ratio", 1), x["price"], x["contract_value"]) for x in self.legs]
 
 
 def snapshots(directory: Path, underlying: str) -> Iterator[tuple[float, list[dict[str, Any]]]]:
@@ -109,11 +111,12 @@ def snapshots(directory: Path, underlying: str) -> Iterator[tuple[float, list[di
 
 def _exit(h: Held, ts: float, rows: list[dict[str, Any]]) -> tuple[float, str] | None:
     """(P&L, reason) when the trade leaves on this snapshot, else None."""
-    if ts >= h.expiry:
+    timed = h.exit_at is not None and h.exit_at <= ts < h.expiry
+    if ts >= h.expiry and not timed:
         spot = float(rows[0].get("underlying_spot") or rows[0].get("spot") or 0.0)
         return (payoff(h.specs(), spot) - h.fees, f"settled at {spot:,.2f}") if spot else None
     debit = -net_premium(h.specs())
-    if h.settle or debit <= 0:
+    if not timed and (h.settle or debit <= 0):
         return None
     book = {r["symbol"]: r for r in rows}
     value = 0.0
@@ -121,9 +124,11 @@ def _exit(h: Held, ts: float, rows: list[dict[str, Any]]) -> tuple[float, str] |
         touch = (book.get(leg["symbol"]) or {}).get("bid" if leg["side"] == "buy" else "ask")
         if not touch:
             return None  # no fair price on a leg: nothing is decided on it
-        value += (1 if leg["side"] == "buy" else -1) * touch * leg["contract_value"]
+        value += (1 if leg["side"] == "buy" else -1) * touch * leg.get("ratio", 1) * leg["contract_value"]
     pnl = value - debit - h.fees
-    return (pnl, "take profit") if pnl >= debit * DEBIT_TAKE_PROFIT_PCT / 100 else None
+    if timed:
+        return pnl, "time exit"
+    return (pnl, "take profit") if h.take_profit_pct > 0 and pnl >= debit * h.take_profit_pct / 100 else None
 
 
 async def replay(
@@ -169,8 +174,9 @@ async def replay(
             held[name] = Held(
                 strategy=name, opened=ts, expiry=plan.expiry - feed.offset, worst=unit_risk(a),
                 fees=a["analysis"]["round_trip_fees"], settle=a["analysis"]["net_premium"] > 0 and a["analysis"]["max_loss"] is not None,
-                edge=_edge(a),
-                legs=[{"symbol": x.symbol, "kind": x.kind, "strike": x.strike, "side": x.side, "price": x.price,
+                edge=_edge(a), exit_at=None if plan.exit_at is None else plan.exit_at - feed.offset,
+                take_profit_pct=DEBIT_TAKE_PROFIT_PCT if plan.take_profit_pct is None else plan.take_profit_pct,
+                legs=[{"symbol": x.symbol, "kind": x.kind, "strike": x.strike, "side": x.side, "price": x.price, "ratio": x.ratio,
                        "contract_value": x.contract_value} for x in plan.legs],
             )
     return done

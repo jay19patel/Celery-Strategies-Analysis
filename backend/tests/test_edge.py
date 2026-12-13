@@ -90,16 +90,6 @@ def _closed(i: int, strategy: str, pnl: float, broker: str = "paper", source: st
         s.commit()
 
 
-def _lab(i: int, strategy: str, r: float, version: int = 1) -> None:
-    from app.core.db import session
-    from app.core.models import LabTrade
-
-    with session() as s:
-        s.add(LabTrade(id=f"lab-{strategy}-{version}-{i}", strategy=strategy, family="perp", underlying="BTC", direction=1, status="closed",
-                       opened_at=i, closed_at=i + 1.0, r=r, version=version))
-        s.commit()
-
-
 LOSER = [-1.0, 0.3, -0.8, -0.5]  # -0.5R a trade
 
 
@@ -109,17 +99,16 @@ def test_a_changed_rule_is_not_sized_on_the_old_rules_record(env: Any, monkeypat
     monkeypatch.setattr(registry.get("trend_4h_short"), "version", 2)
     current = 2
     for i in range(40):
-        _lab(i, "trend_4h_short", LOSER[i % 4], version=current - 1)  # the old rule lost
+        _closed(i, "trend_4h_short", 10 * LOSER[i % 4], version=current - 1)  # the old rule lost
     assert env.trading.risk_scale("paper", "trend_4h_short", 10_000.0) == (1.0, "")
     for i in range(40):
-        _lab(100 + i, "trend_4h_short", LOSER[i % 4], version=current)
+        _closed(100 + i, "trend_4h_short", 10 * LOSER[i % 4], version=current)
     assert env.trading.risk_scale("paper", "trend_4h_short", 10_000.0)[0] == 0
 
 
-def test_paper_sizing_reads_the_strategies_lab_record_and_the_brokers_drawdown(env: Any) -> None:
+def test_sizing_reads_the_strategys_own_record_and_the_brokers_drawdown(env: Any) -> None:
     for i in range(40):
-        _lab(i, "breakout_4h_long", LOSER[i % 4])  # every signal it gave, taken or not
-        _closed(i, "breakout_4h_long", [-10.0, 3.0, -8.0, -5.0][i % 4])  # what the account lost on the ones it took
+        _closed(i, "breakout_4h_long", [-10.0, 3.0, -8.0, -5.0][i % 4])  # what the account lost on it
     x, why = env.trading.risk_scale("paper", "breakout_4h_long", 10_000.0)
     assert x == 0 and "measured losing" in why
     assert env.trading.record("trend_4h_short")["verdict"] == "unproven"
@@ -131,14 +120,16 @@ def test_paper_sizing_reads_the_strategies_lab_record_and_the_brokers_drawdown(e
     assert x == 0.5 and "below the equity peak" in why
 
 
-def test_a_strategy_proven_only_in_the_lab_is_sized_on_paper_and_never_on_real_money(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_strategy_proven_on_paper_is_sized_up_and_real_money_waits_for_that_proof(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(type(env.settings()), "is_real_money", property(lambda self: True))
+    assert env.trading.risk_scale("paper", "trend_4h_short", 10_000.0) == (1.0, "")  # unmeasured: the configured risk
+    x, why = env.trading.risk_scale("delta", "trend_4h_short", 10_000.0)  # but real money gets nothing before a proof
+    assert x == 0 and "not proven on paper" in why
     for i in range(40):
-        _lab(i, "trend_4h_short", [1.0, -0.5, 0.8, 0.6][i % 4])  # a measured edge, every signal of it in the lab
+        _closed(i, "trend_4h_short", 10 * [1.0, -0.5, 0.8, 0.6][i % 4])  # a measured edge, all of it on paper
     x, why = env.trading.risk_scale("paper", "trend_4h_short", 10_000.0)
     assert x > 1 and "measured edge" in why
-    monkeypatch.setattr(type(env.settings()), "is_real_money", property(lambda self: True))
-    x, why = env.trading.risk_scale("delta", "trend_4h_short", 10_000.0)  # real money waits for the account's own proof
-    assert x == 0 and "not proven on paper" in why
+    assert env.trading.risk_scale("delta", "trend_4h_short", 10_000.0)[0] > 1  # the proof carries to real money
 
 
 def test_losing_days_back_to_back_cool_the_account_off_and_a_day_without_trades_ends_the_streak() -> None:
@@ -181,7 +172,7 @@ def test_the_paper_demo_shows_on_performance_and_leaves_the_accounts_sizing_and_
     from app.core.models import Leg, Structure
 
     _closed(0, "trend_4h_short", 5.0)  # a real trade
-    _, paper = demo.seed()
+    paper = demo.seed()
     stats = env.trading.stats("paper")
     assert stats["overall"]["trades"] == paper + 1 and stats["overall"]["max_drawdown"] >= 0
     assert env.trading.risk_scale("paper", "trend_4h_short", 1_000.0 + stats["overall"]["pnl"]) == (1.0, "")  # no drawdown, no losing days

@@ -186,6 +186,9 @@ class OptionStrategy(ABC):
     risk: ClassVar[str]  # defined | undefined
     summary: ClassVar[str]
     required_checks: ClassVar[tuple[str, ...]] = SELLER_CHECKS  # which `assess` checks bind
+    # Whether the auto-trader also wants the structure's expected value at realised volatility to clear
+    # `MIN_EDGE`. That value is priced at one expiry: a structure whose legs expire on different days has none.
+    edge_gated: ClassVar[bool] = True
     default_on: ClassVar[bool] = True
     Params: ClassVar[type[Params]] = OptionParams
 

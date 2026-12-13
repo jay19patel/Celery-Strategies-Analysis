@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import EngineDep
 from app.strategies import registry
+from app.trading import track
 
 router = APIRouter(prefix="/trading", tags=["trading"])
 
@@ -47,6 +48,12 @@ def structures(engine: EngineDep, status: str = "", broker: str = "", limit: int
 def structure(sid: str, engine: EngineDep) -> dict[str, Any]:
     """One structure with its legs and every order sent for it."""
     return engine.trading.structure(sid)
+
+
+@router.get("/structures/{sid}/track")
+def structure_track(sid: str) -> dict[str, Any]:
+    """A trade's 5-minute candles from its fill in to its fill out, and how high and low its P&L went."""
+    return track.read(sid)
 
 
 @router.post("/structures/{sid}/close")

@@ -1,12 +1,12 @@
-// Closed trades, cut every way the results pages show them — the main account's (Performance) and each
-// lab strategy's own account. Both are turned into one `Trade` first, so every view, chart and table is
-// written once. Pure: trades in, numbers out, so each view is tested without a browser.
+// Closed trades, cut every way the Performance page shows them. Each structure is turned into a `Trade`
+// first, so every view, chart and table is written once. Pure: trades in, numbers out, so each view is
+// tested without a browser.
 
-import type { LabTrade, Structure } from "@/lib/types";
+import type { Structure } from "@/lib/types";
 
 export type Side = "long" | "short" | "credit" | "debit";
 
-/** One trade, whichever account it is on. */
+/** One closed or open trade, as every view reads it. */
 export interface Trade {
   id: string;
   strategy: string;
@@ -21,10 +21,8 @@ export interface Trade {
   entry: number | null;
   exit: number | null;
   pnl: number | null;
-  /** % on what the trade tied up: the margin, or the lab trade's own measure */
+  /** % on what the trade tied up: the margin */
   ret: number | null;
-  /** the result in multiples of its risk, where it is known (the lab) */
-  r: number | null;
   ended: string;
   tags: string[];
 }
@@ -33,17 +31,8 @@ export function fromStructure(s: Structure, label: string): Trade {
   return {
     id: s.id, strategy: s.strategy, label, underlying: s.underlying, side: s.kind, opened_at: s.opened_at,
     closed_at: s.status === "closed" ? s.closed_at : null, qty: s.qty, unit: s.instrument === "perp" ? "contracts" : "lots",
-    entry: s.entry_spot, exit: s.exit_spot, pnl: s.pnl, ret: returnPct(s), r: null, ended: s.close_reason,
+    entry: s.entry_spot, exit: s.exit_spot, pnl: s.pnl, ret: returnPct(s), ended: s.close_reason,
     tags: s.source === "manual" ? ["manual"] : [],
-  };
-}
-
-export function fromLab(t: LabTrade, label: string): Trade {
-  const side: Trade["side"] = t.family === "options" ? (t.settle ? "credit" : "debit") : t.direction > 0 ? "long" : t.direction < 0 ? "short" : "neutral";
-  return {
-    id: t.id, strategy: t.strategy, label, underlying: t.underlying, side, opened_at: t.opened_at, closed_at: t.closed_at,
-    qty: t.qty, unit: t.family === "perp" ? "contracts" : "lots", entry: t.entry, exit: t.exit_price, pnl: t.pnl,
-    ret: t.pnl_pct, r: t.r, ended: t.exit_reason, tags: t.taken ? ["account took it"] : [],
   };
 }
 

@@ -21,7 +21,7 @@ docker-logs:  ## Follow the backend container's logs
 docker-down:  ## Stop the backend container (the data volume stays)
 	docker compose down
 
-demo:  ## Add sample trades to Performance and the Strategy Lab (the running Docker backend if there is one, else the local database)
+demo:  ## Add two sample trades, with their tracks, to Performance (the running Docker backend if there is one, else the local database)
 	@if docker compose ps --status running --services 2>/dev/null | grep -qx backend; then docker compose exec backend python -m app.demo; \
 	else cd backend && ../.venv/bin/python -m app.demo; fi
 

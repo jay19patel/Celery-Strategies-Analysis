@@ -1,8 +1,7 @@
 """The options auto-trader: one decision per underlying every `INTERVAL_MINUTES`.
 
   1. room     a broker whose slot is taken is skipped — on paper the strategy's own (it holds an
-              underlying once), on Delta any position on it — after the strategies are evaluated,
-              so the lab (`trading.lab`) still trades every structure
+              underlying once), on Delta any position on it — after the strategies are evaluated
   2. each     every option strategy switched on for the underlying (`app/strategies/`) picks its
               expiry, scores the regime there, and builds its structure if the score clears
               `MIN_SCORE`; a credit is not sold through a scheduled event
@@ -37,7 +36,6 @@ from app.options.strategies import Plan
 from app.settings import Settings
 from app.strategies import registry
 from app.trading.desk import Desk
-from app.trading.lab import Lab
 from app.trading.risk import AUTO_SOURCES, day_start, per_strategy, trading_day
 from app.trading.service import HELD, TradingService
 
@@ -78,7 +76,6 @@ class AutoTrader:
         self.trading = trading
         self.settings: Any = settings
         self.hub = hub
-        self.lab = Lab(trading, settings)
         # The latest decision per underlying, skips included: shown live and never stored, so "why is
         # it not trading?" has an answer on the page without a row per cycle in the database.
         self.latest: dict[str, dict[str, Any]] = {}
@@ -88,7 +85,7 @@ class AutoTrader:
         return [b for b in s.active_brokers if s.auto_on(b)]
 
     async def cycle(self) -> str:
-        brokers = self.brokers()  # none is fine: the lab still trades every structure
+        brokers = self.brokers()  # none is fine: the strategies are still read, and shown, but nothing is opened
         if not registry.enabled(self.settings(), "options"):
             return "no option strategy is switched on"
         out = []
@@ -164,7 +161,6 @@ class AutoTrader:
         considered: list[dict[str, Any]] = []
         passing: list[dict[str, Any]] = []
         plans: dict[str, Plan] = {}
-        lab: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}  # every structure its own rules passed
         for name, plugin in strategies.items():
             entry: dict[str, Any] = {"strategy": name, "label": plugin.label}
             considered.append(entry)
@@ -192,13 +188,12 @@ class AutoTrader:
                 entry["status"] = "failed " + ", ".join(failed)
                 continue
             plans[name] = plan
-            lab[name] = (entry, assessment)
-            # The account's own rules, after the strategy's: the lab trades the structure either way.
+            # The account's own rules, after the strategy's.
             if name in stopped:
                 entry["status"] = "stopped out on this underlying earlier today: not re-entered until tomorrow"
                 continue
             if not (targets := [b for b in s.strategy_brokers(name) if b in brokers]):
-                entry["status"] = "lab only: switched to trade on no broker"
+                entry["status"] = "switched to trade on no broker"
                 continue
             if len(rooms := {b: why for b in targets if (why := self._room(b, underlying, name))}) == len(targets):
                 entry["status"] = "no room: " + "; ".join(f"{b} {why}" for b, why in rooms.items())
@@ -206,7 +201,7 @@ class AutoTrader:
             if plugin.premium == "credit" and (event := s.event_between(ctx.now, expiry)):
                 entry["status"] = f"scheduled event at {event} UTC before expiry"
                 continue
-            if (e := _edge(assessment)) < MIN_EDGE:
+            if plugin.edge_gated and (e := _edge(assessment)) < MIN_EDGE:
                 entry["status"] = f"expected {100 * e:+.1f}% of its worst case after fees, under {100 * MIN_EDGE:g}%: not worth the slot"
                 continue
             entry["status"] = "candidate"
@@ -216,14 +211,6 @@ class AutoTrader:
         dec.candidates = considered
         top = passing[:MAX_CANDIDATES]
         chosen = top[0] if top else None
-        for name, (entry, assessment) in lab.items():
-            note = entry["status"] if entry["status"] != "candidate" else full or (
-                "the account's pick" if chosen and name == chosen["strategy"] else f"{chosen['label'] if chosen else 'another'} scored higher")
-            try:  # the lab measures; it must never cost the account the entry below
-                self.lab.option(plans[name], assessment, lots_for_risk(self.lab.account(name)[0], assessment, s), note,
-                                f"regime score {entry['score']}: {'; '.join(entry['reasons'])}")
-            except Exception:
-                log.exception("lab_failed strategy=%s underlying=%s", name, underlying)
         if full:
             dec.reason = full
             return
@@ -267,6 +254,7 @@ class AutoTrader:
                 qty = lots_for_risk(account.equity * x, choice, s)
                 if qty < 1:
                     raise Refused(f"{x * s.risk_per_trade_pct:g}% of equity {account.equity:,.2f} does not cover one lot's worst case {unit_risk(choice):,.2f}")
+                qty = min(qty, plan.max_qty or qty)  # the strategy's own cap
                 if (shown := self._shown_lots(plan)) is not None and shown < qty:
                     if shown < 1:
                         raise Refused("the book shows less than one lot on a leg")

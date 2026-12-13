@@ -48,6 +48,7 @@ class PlanLeg:
     vega: float | None
     contract_value: float
     spread_pct: float | None
+    expiry: float | None = None  # the contract's own: legs of one structure may expire on different days
 
     def spec(self, qty: int, price: float | None = None) -> LegSpec:
         return LegSpec(
@@ -64,6 +65,11 @@ class Plan:
     expiry: float
     spot: float
     legs: tuple[PlanLeg, ...]
+    # What the strategy asks of this structure beyond its legs; None leaves the engine's own rule.
+    exit_at: float | None = None  # the guard closes it at the market from this time (before `expiry`)
+    take_profit_pct: float | None = None  # of the debit or the maximum profit; 0 = no take profit
+    stop_loss_pct: float | None = None  # of the debit or the credit
+    max_qty: int | None = None  # never more than this many of the legs' ratios, whatever the risk budget allows
 
     def specs(self, qty: int) -> list[LegSpec]:
         return [leg.spec(qty) for leg in self.legs]
@@ -79,7 +85,7 @@ def leg_from_quote(q: OptionQuote, side: str, ratio: int = 1) -> PlanLeg | None:
     return PlanLeg(
         symbol=q.symbol, kind=q.kind, strike=q.strike, side=side, ratio=ratio, price=price,
         mark=q.mark, bid=q.bid, ask=q.ask, iv=q.iv, delta=q.delta, gamma=q.gamma, theta=q.theta, vega=q.vega,
-        contract_value=q.contract_value, spread_pct=q.spread_pct,
+        contract_value=q.contract_value, spread_pct=q.spread_pct, expiry=q.expiry,
     )
 
 

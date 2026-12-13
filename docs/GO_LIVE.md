@@ -7,11 +7,11 @@ is read on the strategy's current `version` (a changed rule starts its record ag
 
 | Check | Bar | Where to read it |
 |---|---|---|
-| Trades | 100+ perpetual, or 50+ option, closed on paper and in the lab | Strategies page, Strategy Lab |
+| Trades | 100+ perpetual, or 50+ option, closed on paper | Strategies page, trades measured |
 | Time | 8+ weeks on paper, including at least one up week and one down week | Analysis page, by week |
 | Edge | the low end of the 95% range of R a trade is above zero, after fees and funding (verdict "positive", which also needs 5+ losses) | Strategies page badge |
-| Profit factor | 1.3 or more after costs | Strategy Lab scorecard |
-| Drawdown | 10R or less, deepest | Strategy Lab scorecard |
+| Profit factor | 1.3 or more after costs | Performance page, filtered to the strategy |
+| Drawdown | 10R or less, deepest (the account's max drawdown over `risk_per_trade_pct`) | Performance page, max drawdown |
 | Backtest | out-of-sample R has the same sign (perpetual: `app.backtest.perp`; long history: Master Backtester `mtf_lab`) | backtest report |
 | Fills | paper slippage against the signal price no worse than 1.5x what the backtest assumed | Positions, entry vs reason |
 
