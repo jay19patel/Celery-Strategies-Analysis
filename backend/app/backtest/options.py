@@ -157,7 +157,7 @@ async def replay(
             continue
         ctx = desk.option_context(underlying, desk.cached_fee(next(iter(feed.book))))
         for name, plugin in plugins.items():
-            if name in held:
+            if name in held or plugin.adjusts:  # a replay holds its legs as entered: it cannot say what a rolled one would have made
                 continue
             expiry = plugin.expiry(ctx)
             if expiry is None or plugin.score(ctx.regime(expiry))[0] < MIN_SCORE:

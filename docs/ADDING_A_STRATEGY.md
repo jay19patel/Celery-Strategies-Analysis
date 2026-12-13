@@ -40,11 +40,17 @@ Subclass `OptionStrategy` (`app/strategies/base.py`). See `iron_condor.py` for t
   `app/options/regime.py`. A strategy needs `MIN_SCORE` (60) before it is built.
 - Override `expiry(ctx)` or `build(ctx, expiry)` only if it does not trade a strike rule on the
   nearest expiry in its window (see `expiry_hero.py`).
-- A structure whose legs expire on different days (see `btc_multi_expiry.py`) builds its own `Plan`.
+- A structure whose legs expire on different days (see `yt_btc_multi_expiry.py`) builds its own `Plan`.
   `Plan.expiry` is the earliest leg's; the plan can also carry `exit_at` (the guard closes it at the
   market from then), `take_profit_pct` (0: none), `stop_loss_pct` and `max_qty` (a cap on whole sets).
   Its `required_checks` must leave out what is priced at one expiry (POP, edge) and set
   `edge_gated = False`, or the auto-trader's `MIN_EDGE` refuses it. Keep its loss bounded: `risk` binds.
+- `Plan.stop_loss_usd` is a hard loss limit in money per set; `once_per_expiry = True` stops a second entry on an
+  expiry the strategy has already traded (kept in the database); `exit_at` equal to the expiry holds it to settlement.
+- A strategy that changes an open structure sets `adjusts = True` and implements `adjust(ctx, st, legs)`, which
+  returns an `Adjustment` (legs to close, then legs to open) or None. The guard asks it on every check; the engine
+  does the two steps in order (`TradingService.adjust`). Read the state from `legs`, never from memory, so a half-done
+  adjustment is finished after a restart and a finished one is not repeated (see `yt_btc_monthly_put_ratio.py`).
 
 Pricing, the checks, sizing, execution and exits are shared: a strategy file never touches them.
 

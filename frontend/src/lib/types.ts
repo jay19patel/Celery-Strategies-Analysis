@@ -333,6 +333,8 @@ export interface Structure {
   held_to_settlement: boolean; // a capped credit: no stop, take profit or time exit
   /** the strategy closes it at the market from this time, before `expiry` */
   exit_at?: number | null;
+  /** how many times the strategy has rolled a leg of it */
+  adjustments?: number;
   // A perpetual's exits as % from entry (positive is profit), and its trailing stop.
   stop_pct?: number | null;
   target_pct?: number | null;
@@ -646,4 +648,41 @@ export interface TradeTrack {
   candles: TrackCandle[];
   /** null: nothing was recorded (a trade from before tracking began) */
   stats: { peak: TrackPoint & { at: number }; low: TrackPoint & { at: number }; now: TrackPoint; gave_back: number } | null;
+}
+
+export interface DiscoveryCheck {
+  name: string;
+  value: number | null;
+  limit: number;
+  kind: "min" | "max";
+  passed: boolean;
+}
+
+export interface DiscoveryCandidate {
+  strategy: string;
+  underlyings: string[];
+  params?: Record<string, number>;
+  stage: string;
+  passed: boolean;
+  reason?: string;
+  checks?: DiscoveryCheck[];
+  in_sample?: { trades: number; expectancy_r: number | null };
+  out_of_sample?: { trades: number; expectancy_r: number | null };
+  regimes_earned?: string[];
+}
+
+export interface DiscoveryEvent {
+  event: string;
+  strategy?: string;
+  why?: string;
+  failed?: string[];
+  [key: string]: unknown;
+}
+
+export interface DiscoveryReport {
+  generated_at: number;
+  candidates: DiscoveryCandidate[];
+  supervision: { strategies?: Record<string, { stage: string; trades: number; equity_r: number; pauses: number; waiting_for_a_person: string | null }> };
+  audit: DiscoveryEvent[];
+  audit_total: number;
 }

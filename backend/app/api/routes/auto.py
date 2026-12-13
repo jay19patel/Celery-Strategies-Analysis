@@ -8,6 +8,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.api.deps import EngineDep
+from app.discovery import telemetry
 from app.errors import NotFound
 from app.strategies import registry
 from app.trading.autotrader import INTERVAL_MINUTES, MIN_SCORE
@@ -40,6 +41,12 @@ def status(engine: EngineDep) -> dict[str, Any]:
 @router.get("/decisions")
 def decisions(engine: EngineDep, underlying: str = "", action: str = "", limit: int = 50) -> list[dict[str, Any]]:
     return engine.auto.decisions(underlying, action, limit)
+
+
+@router.get("/discovery")
+def discovery() -> dict[str, Any] | None:
+    """What the last offline discovery run found and why (`python -m app.discovery.run`), or null before one."""
+    return telemetry.latest()
 
 
 @router.post("/run")

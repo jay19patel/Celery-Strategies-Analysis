@@ -71,6 +71,8 @@ class Structure(SQLModel, table=True):
     # An options structure the strategy closes at the market from this time, before `expiry` (its legs may
     # expire on different days): the guard's time exit, and no settlement of a leg that has not expired.
     exit_at: float | None = None
+    loss_limit_usd: float | None = None  # the strategy's hard loss limit in money: the guard's stop, over `stop_loss_pct`
+    adjustments: int = 0  # how many times the strategy has rolled a leg of it (`TradingService.adjust`)
     # The fill against the price decided on, in R of the worst case: > 0 better than planned. A
     # perpetual's against its signal close, a structure's against its plan's prices; None for a click.
     slippage_r: float | None = None

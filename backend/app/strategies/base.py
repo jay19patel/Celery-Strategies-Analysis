@@ -20,14 +20,17 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.market import options as chain
 from app.market.delta import Candle
 from app.market.options import OptionQuote
-from app.options.strategies import SELLER_CHECKS, Picked, Plan, build_plan
+from app.options.strategies import SELLER_CHECKS, Picked, Plan, PlanLeg, build_plan
+
+if TYPE_CHECKING:
+    from app.core.models import Leg, Structure
 
 DEFAULT_HOLD_HOURS = 24.0  # a perpetual position's time limit when its strategy sets none
 
@@ -157,6 +160,17 @@ class OptionContext:
         return [q for q in self.quotes if q.expiry == expiry]
 
 
+@dataclass(frozen=True)
+class Adjustment:
+    """A change a strategy asks of an open structure: legs to close, then legs to open. The engine does the two
+    steps in that order (`TradingService.adjust`), so a short is bought back before its replacement is sold and a
+    failure between them leaves less risk than before, never more."""
+
+    reason: str
+    close: tuple[int, ...] = ()  # indexes of the legs to close first (sold ones bought back)
+    open: tuple[PlanLeg, ...] = ()  # then opened, each `ratio` x the structure's qty
+
+
 class OptionParams(Params):
     """What every scored option structure shares: which expiry, and the gate a seller passes."""
 
@@ -189,6 +203,12 @@ class OptionStrategy(ABC):
     # Whether the auto-trader also wants the structure's expected value at realised volatility to clear
     # `MIN_EDGE`. That value is priced at one expiry: a structure whose legs expire on different days has none.
     edge_gated: ClassVar[bool] = True
+    # Trade it once per expiry: no new entry on an expiry it has already opened a structure on, whatever became of
+    # that one. Kept in the database, so a restart or a repeated tick can never enter it twice.
+    once_per_expiry: ClassVar[bool] = False
+    # Whether the guard asks it, on every check of an open structure of its own, for an `adjust`. A replay of the
+    # recorded chains does not roll legs, so the backtest leaves these out.
+    adjusts: ClassVar[bool] = False
     default_on: ClassVar[bool] = True
     Params: ClassVar[type[Params]] = OptionParams
 
@@ -221,6 +241,12 @@ class OptionStrategy(ABC):
     def build(self, ctx: OptionContext, expiry: float) -> Plan | None:
         """The structure on one expiry, or None when that chain cannot make it."""
         return build_plan(self.name, self.pick(ctx.chain(expiry), ctx.spot), ctx.spot)
+
+    def adjust(self, ctx: OptionContext, st: Structure, legs: list[Leg]) -> Adjustment | None:
+        """What to change on an open structure of this strategy right now, or None. Called only when `adjusts`.
+        It must read everything from `st` and `legs` (what the database holds), so that asked again after a restart
+        or a half-done adjustment it finishes the job and never repeats it."""
+        return None
 
     def describe(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in ("name", "family", "version", "label", "view", "premium", "risk", "summary")} | {

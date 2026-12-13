@@ -71,6 +71,7 @@ Delta REST (chain every 30s, bars 5m) ─┴─► MarketFeed ─► Desk (chain
   `track.py` — a trade's track: 5-minute candles of the price it was held through and the P&L it
   showed (the guard's own readings, opening and closing fills included), how high and low that went
   and when; shown in the position's detail.
+- `app/discovery/` — offline, read-only: `regime.py` (daily regimes, point in time), `search.py` (a space's few candidates, the in-sample/held-out split with an embargo), `gate.py` (the anti-overfitting checks), `supervisor.py` (CANDIDATE → VALIDATED → PAPER_LIVE → LIVE_SMALL → LIVE_SCALED → DEPRECATED, pauses, daily and open-position breakers), `config.py` (every bound and threshold), `run.py`. It holds no broker and writes no setting: a pass is a report, and `live` stays a person's switch.
 - `app/brokers/` — a broker executes one leg (IOC limit) and reports its account; structures are the
   trading service's, recorded the same way for both brokers.
 - `app/notify/` — Telegram and email, fed by events; the daily report.
@@ -97,7 +98,9 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
    breakeven. A defined-risk credit (spread, condor, butterfly) is held to settlement —
    no stop, take profit or time exit: its worst case is its wings and it was sized on that. A strategy
    may give its structure its own exit time (`Plan.exit_at`, kept as `Structure.exit_at`): the guard
-   closes it at the market then, and a leg of a later expiry is never settled at intrinsic. On Delta a
+   closes it at the market then, and a leg of a later expiry is never settled at intrinsic. A strategy that
+   `adjusts` is asked by the guard to roll a leg of its open structure (`TradingService.adjust`: the buy-back first, then
+   the new sale; a failure leaves less risk than before, and the strategy finishes it from the legs). On Delta a
    perpetual's stop is also left with the exchange at entry; if it cannot be placed the position is closed.
 8. **Absence over staleness.** A perpetual price older than 30s or an option quote older than 120s
    is no price; nor is a pulled book — an option side further from its mark than 60% of it and 0.05%
@@ -190,7 +193,8 @@ make install               # .venv with the backend, npm install for the dashboa
 make check                 # ruff, eslint, tsc, pytest
 cd backend && ../.venv/bin/python -m app.backtest.perp trend_4h_short --underlying BTC   # perp backtest on stored bars (live exits)
 cd backend && ../.venv/bin/python -m app.backtest.perp breakout_4h_long --grid '{"channel": [40, 55, 70]}' --trials 25   # robustness + deflated Sharpe
-cd backend && ../.venv/bin/python -m app.backtest.options --underlying BTC   # option strategies replayed on data/chains
+cd backend && ../.venv/bin/python -m app.backtest.options --underlying BTC
+cd backend && ../.venv/bin/python -m app.discovery.run --data-dir "<dir of BTCUSDT_4h_*.csv>"   # search, gate and stage the perp strategies; writes data/discovery/latest.json   # option strategies replayed on data/chains
 ```
 
 Tests run the engine's parts over a real captured option chain (`tests/fixtures/btc_chain.json`)

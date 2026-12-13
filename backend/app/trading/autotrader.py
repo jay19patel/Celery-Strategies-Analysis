@@ -109,6 +109,14 @@ class AutoTrader:
         return f"already holds an automatic {underlying} position ({same.strategy})" if same else ""
 
     @staticmethod
+    def _traded(strategy: str, underlying: str, expiry: float) -> bool:
+        """Whether `strategy` has already opened a structure on this expiry (one that never filled does not count)."""
+        with session() as db:
+            return db.exec(select(Structure.id).where(
+                Structure.strategy == strategy, Structure.underlying == underlying, Structure.expiry == expiry, Structure.status != "failed",
+            )).first() is not None
+
+    @staticmethod
     def _stopped_today(underlying: str, since: float) -> set[str]:
         """The strategies an auto structure on this underlying was stopped out of since the day began.
         Re-entering at once buys the same idea into the same market: on 7 Nov the ETH long straddle
@@ -167,6 +175,9 @@ class AutoTrader:
             expiry = plugin.expiry(ctx)
             if expiry is None:
                 entry["status"] = plugin.expiry_note()
+                continue
+            if plugin.once_per_expiry and self._traded(name, underlying, expiry):
+                entry["status"] = "already traded on this expiry"
                 continue
             score, reasons = plugin.score(ctx.regime(expiry))
             entry |= {"score": score, "reasons": reasons, "expiry": expiry}

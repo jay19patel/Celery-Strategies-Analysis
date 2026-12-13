@@ -43,7 +43,7 @@ from app.options.pricing import LegSpec, analyze, intrinsic, margin_required, ne
 from app.options.strategies import Plan, describe
 from app.settings import Settings
 from app.strategies import registry
-from app.strategies.base import DEFAULT_HOLD_HOURS
+from app.strategies.base import DEFAULT_HOLD_HOURS, Adjustment
 from app.trading import edge, track
 from app.trading.desk import Desk
 from app.trading.risk import (
@@ -132,12 +132,12 @@ def exit_thresholds(st: Structure) -> tuple[float | None, float | None]:
     if is_directional(st):
         return st.max_profit, None if st.max_loss is None else -st.max_loss
     take = lambda base: base * st.take_profit_pct / 100 if st.take_profit_pct > 0 else None  # noqa: E731  0: the strategy takes none
+    stop = lambda base: -st.loss_limit_usd if st.loss_limit_usd else -base * st.stop_loss_pct / 100  # noqa: E731  a money limit wins
     if st.entry_cash > 0:
         base = st.max_profit if st.max_profit is not None else st.entry_cash
-        return take(base), -st.entry_cash * st.stop_loss_pct / 100
+        return take(base), stop(st.entry_cash)
     if st.entry_cash < 0:
-        debit = -st.entry_cash
-        return take(debit), -debit * st.stop_loss_pct / 100
+        return take(-st.entry_cash), stop(-st.entry_cash)
     return None, None
 
 
@@ -431,6 +431,7 @@ class TradingService:
                 source=source, status="opening",
                 expiry=plan.expiry, qty=qty, entry_spot=plan.spot, opened_at=time.time(), decision_id=decision_id,
                 request_id=request_id, margin=assessment["analysis"]["margin"], reason=reason[:500], exit_at=plan.exit_at,
+                loss_limit_usd=plan.stop_loss_usd * qty if plan.stop_loss_usd else None,
                 take_profit_pct=plan.take_profit_pct if plan.take_profit_pct is not None else CREDIT_TAKE_PROFIT_PCT if credit else DEBIT_TAKE_PROFIT_PCT,
                 stop_loss_pct=plan.stop_loss_pct if plan.stop_loss_pct is not None else CREDIT_STOP_LOSS_PCT if credit else DEBIT_STOP_LOSS_PCT,
             )
@@ -847,6 +848,53 @@ class TradingService:
             self._finish(st, legs, "closed", reason)
             self._closed_event(st)
         return self.view(st, legs)
+
+    async def adjust(self, sid: str, adj: Adjustment) -> dict[str, Any]:
+        """Roll part of an open structure: close the legs `adj` names (sold ones bought back, reduce-only), then open
+        its replacements. A close that fails changes nothing. A replacement that fails leaves the structure with fewer
+        shorts than it had, never more, and the strategy — which reads the legs — finishes the roll on a later check.
+        An order whose outcome is unknown makes the structure `error`, as on entry: nothing is resent, the guard gets
+        it flat. The gate is not run again: the structure is already held, and a roll only moves a short further out."""
+        async with self.lock:
+            st, legs = self._load(sid)
+            if st.status != "open":
+                raise Refused(f"structure {sid} is {st.status}, not open")
+            b = self.brokers[st.broker]
+            await self._resolve_unknown(b, st, legs)
+            closing = [leg for leg in legs if leg.idx in adj.close]
+            if closing and (problems := await self._exit(b, st, closing, "adjust", CLOSE_SLACK)):
+                st.error = "adjustment not completed: " + "; ".join(problems)
+                self._save(st)
+                self.hub.publish("StructureAdjustFailed", f"{self._title(st)} on {st.broker}: {st.error}", "warning", structure_id=st.id, broker=st.broker)
+                return self.view(st, self._load(sid)[1])
+            if adj.open:
+                first = max((leg.idx for leg in legs), default=-1) + 1
+                new = [
+                    Leg(structure_id=sid, idx=first + i, symbol=pl.symbol, kind=pl.kind, strike=pl.strike, side=pl.side, size=pl.ratio * st.qty,
+                        contract_value=pl.contract_value, expiry=pl.expiry if pl.expiry != st.expiry else None)
+                    for i, pl in enumerate(adj.open)
+                ]
+                self._save(*new)
+                plan = Plan(strategy=st.strategy, underlying=st.underlying, expiry=st.expiry, spot=self.feed.spot(st.underlying) or 0.0, legs=adj.open)
+                error, unknown = await self._enter(b, st, new, plan)
+                if error:
+                    if unknown:
+                        st.status, st.error = "error", f"{error} — the order's outcome is unknown; check the exchange, then close this structure"
+                        self.hub.publish("StructureError", f"{self._title(st)} on {st.broker}: {st.error}", "error", structure_id=st.id, broker=st.broker)
+                    else:
+                        st.error = f"adjustment not completed: {error}"
+                        with session() as s:  # an unfilled replacement is no leg: the retry makes a fresh one
+                            for leg in new:
+                                if leg.entry_price is None:
+                                    s.delete(s.get(Leg, leg.id))
+                            s.commit()
+                        self.hub.publish("StructureAdjustFailed", f"{self._title(st)} on {st.broker}: {st.error}", "warning", structure_id=st.id, broker=st.broker)
+                    self._save(st)
+                    return self.view(st, self._load(sid)[1])
+            st.adjustments, st.error = st.adjustments + 1, ""
+            self._save(st)
+            self.hub.publish("StructureAdjusted", f"{self._title(st)} on {st.broker} adjusted: {adj.reason}", structure_id=st.id, broker=st.broker, reason=adj.reason)
+            return self.view(st, self._load(sid)[1])
 
     async def settle_expired(self, sid: str) -> dict[str, Any]:
         """Legs still held past expiry, settled at intrinsic value on the index. A leg of a later expiry (a

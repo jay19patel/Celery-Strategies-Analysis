@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { useSWRConfig } from "swr";
 
 import { DecisionRow } from "@/components/auto/decision-row";
+import { DiscoveryLog } from "@/components/auto/discovery-log";
+import { PerpSignals } from "@/components/auto/perp-signals";
 import { Confirm } from "@/components/shared/confirm";
 import { PageHeader } from "@/components/shared/page";
 import { Empty, LoadError, Loading, Notice } from "@/components/shared/states";
@@ -42,6 +44,7 @@ function BrokerSwitch({ b, onToggle }: { b: BrokerStatus; onToggle: (b: BrokerSt
 
 export default function AutoPage() {
   const { mutate } = useSWRConfig();
+  const [tab, setTab] = useState("options");
   const [action, setAction] = useState("");
   const [running, setRunning] = useState(false);
   const [confirmDelta, setConfirmDelta] = useState<BrokerStatus | null>(null);
@@ -82,14 +85,14 @@ export default function AutoPage() {
   return (
     <>
       <PageHeader
-        title="Option Decisions"
-        description="Every cycle, each option strategy switched on reads the regime at its own expiry, builds its structure, and must pass every check; the rules decide and size by risk. Every cycle that reached a broker is kept here, with why."
+        title="Signals"
+        description="What every strategy saw and did, with why. Option strategies decide on a 15-minute cycle: each reads the regime at its own expiry, builds its structure and must pass every check. Perpetual strategies decide on each closed bar. The Discovery tab is the offline search that tests them."
         actions={
           <>
             <Button variant="outline" size="sm" asChild>
               <Link href="/strategies"><Settings2 /> Strategies</Link>
             </Button>
-            <Confirm
+            {tab === "options" && <Confirm
               title="Run a cycle now?"
               description={`It decides and trades now on every broker with automatic entries on: ${status?.brokers.filter((b) => b.active && b.auto).map((b) => (b.real_money ? `${b.name} (real money)` : b.name)).join(", ") || "none"}.`}
               confirmLabel="Run it"
@@ -97,22 +100,33 @@ export default function AutoPage() {
               onConfirm={runNow}
               trigger={(open) => (
                 <Button size="sm" onClick={open} disabled={running}>
-                  {running ? <Loader2 className="animate-spin" /> : <Play />} Run a cycle now
+                  {running ? <Loader2 className="animate-spin" /> : <Play />} Run an option cycle now
                 </Button>
               )}
-            />
+            />}
           </>
         }
       />
       <LoadError error={error} />
       {status && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {status.brokers.map((b) => (
+            <BrokerSwitch key={b.name} b={b} onToggle={toggle} />
+          ))}
+        </div>
+      )}
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="options">Options</TabsTrigger>
+          <TabsTrigger value="perps">Perpetuals</TabsTrigger>
+          <TabsTrigger value="discovery">Discovery</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {tab === "options" && status && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              {status.brokers.map((b) => (
-                <BrokerSwitch key={b.name} b={b} onToggle={toggle} />
-              ))}
-            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Card className="px-4 py-3">
                 <div className="text-[11.5px] text-muted-foreground">Next cycle</div>
@@ -147,32 +161,41 @@ export default function AutoPage() {
         </div>
       )}
 
-      {status && status.now.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Right now</CardTitle>
-            <span className="text-[11.5px] text-muted-foreground">the latest cycle per underlying, skips included: why it did or did not trade (shown live, not stored)</span>
-          </CardHeader>
-          <div>{status.now.map((d) => <DecisionRow key={`${d.underlying}-${d.ts}`} d={d} />)}</div>
-        </Card>
+      {tab === "options" && (
+        <>
+          {status && status.now.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Right now</CardTitle>
+                <span className="text-[11.5px] text-muted-foreground">the latest cycle per underlying, skips included: why it did or did not trade (shown live, not stored)</span>
+              </CardHeader>
+              <div>{status.now.map((d) => <DecisionRow key={`${d.underlying}-${d.ts}`} d={d} />)}</div>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Decisions</CardTitle>
+              <Tabs value={action || "all"} onValueChange={(v) => setAction(v === "all" ? "" : v)}>
+                <TabsList>
+                  <TabsTrigger value="all">All</TabsTrigger>
+                  <TabsTrigger value="open">Opened</TabsTrigger>
+                  <TabsTrigger value="skip">Skipped</TabsTrigger>
+                  <TabsTrigger value="error">Errors</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </CardHeader>
+            {isLoading && !decisions && <Loading rows={5} className="p-4" />}
+            {decisions?.length === 0 && <Empty title="No decisions yet">The first cycle runs on schedule, or run one now.</Empty>}
+            <div>{decisions?.map((d) => <DecisionRow key={d.id} d={d} />)}</div>
+          </Card>
+
+        </>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Decisions</CardTitle>
-          <Tabs value={action || "all"} onValueChange={(v) => setAction(v === "all" ? "" : v)}>
-            <TabsList>
-              <TabsTrigger value="all">All</TabsTrigger>
-              <TabsTrigger value="open">Opened</TabsTrigger>
-              <TabsTrigger value="skip">Skipped</TabsTrigger>
-              <TabsTrigger value="error">Errors</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </CardHeader>
-        {isLoading && !decisions && <Loading rows={5} className="p-4" />}
-        {decisions?.length === 0 && <Empty title="No decisions yet">The first cycle runs on schedule, or run one now.</Empty>}
-        <div>{decisions?.map((d) => <DecisionRow key={d.id} d={d} />)}</div>
-      </Card>
+      {tab === "perps" && <PerpSignals />}
+
+      {tab === "discovery" && <DiscoveryLog />}
 
       <Dialog open={!!confirmDelta} onOpenChange={(o) => !o && setConfirmDelta(null)}>
         <DialogContent className="max-w-md">

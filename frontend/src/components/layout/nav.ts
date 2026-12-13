@@ -13,7 +13,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     group: "Trading",
     items: [
       { href: "/strategies", label: "Strategies", icon: Crosshair, tint: "bg-[#ff9500]" },
-      { href: "/auto", label: "Option Decisions", icon: Bot, tint: "bg-[#34c759]" },
+      { href: "/auto", label: "Signals", icon: Bot, tint: "bg-[#34c759]" },
       { href: "/trade", label: "Trade", icon: ArrowLeftRight, tint: "bg-[#007aff]" },
     ],
   },

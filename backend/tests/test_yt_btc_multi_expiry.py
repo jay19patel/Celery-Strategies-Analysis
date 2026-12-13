@@ -19,7 +19,7 @@ from app.core.models import Leg, Structure, TradeCandle
 from app.errors import Refused
 from app.settings import StrategyConfig
 from app.strategies import registry
-from app.strategies.btc_multi_expiry import BtcMultiExpiry, MultiExpiryParams, resolve_expiries, strike_on
+from app.strategies.yt_btc_multi_expiry import MultiExpiryParams, YtBtcMultiExpiry, resolve_expiries, strike_on
 from app.trading import track
 from app.trading.autotrader import AutoTrader
 from app.trading.guard import Guard
@@ -27,7 +27,7 @@ from app.trading.service import exit_thresholds
 from tests.test_trading import Recording
 
 H = 3600
-NAME = "btc_multi_expiry"
+NAME = "yt_btc_multi_expiry"
 
 
 # -- the pure resolvers ---------------------------------------------------------------------------
@@ -133,13 +133,13 @@ def test_a_missing_strike_or_an_unpriced_leg_is_refused_with_the_contract_named(
 def test_outside_the_entry_window_the_strategy_has_no_expiry_to_trade(env: Any) -> None:
     env.configure(max_spread_pct=100)
     two_expiries(env, hours=7.0)  # the daily expiry is 7 h away: too early
-    plugin = BtcMultiExpiry()
+    plugin = YtBtcMultiExpiry()
     ctx = env.desk.option_context("BTC", env.desk.option_fee("BTC"))
     assert plugin.expiry(ctx) is None and "before a daily expiry" in plugin.expiry_note()
     two_expiries(env, hours=4.5)
     ctx = env.desk.option_context("BTC", env.desk.option_fee("BTC"))
     assert plugin.expiry(ctx) == min(q.expiry for q in env.feed.book.values())
-    assert BtcMultiExpiry({"underlying": "ETH"}).expiry(ctx) is None  # the strategy's own underlying only
+    assert YtBtcMultiExpiry({"underlying": "ETH"}).expiry(ctx) is None  # the strategy's own underlying only
 
 
 # -- its life on the paper broker ------------------------------------------------------------------

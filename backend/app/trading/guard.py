@@ -38,9 +38,10 @@ from sqlmodel import col, select
 from app.core.db import session
 from app.core.events import EventHub
 from app.core.models import Leg, Structure
-from app.errors import BrokerError
+from app.errors import AppError, BrokerError
 from app.options.pricing import LegSpec, payoff
 from app.settings import Settings
+from app.strategies import registry
 from app.trading import track
 from app.trading.risk import kill_state, set_halt, start_day
 from app.trading.service import TradingService, exit_thresholds, held_to_settlement, is_directional
@@ -50,6 +51,7 @@ RETRY_FIRST, RETRY_MAX = 30.0, 600.0  # seconds between retries of a structure i
 # A stop read on the book must hold this many checks in a row (5s apart) before it closes: one wide
 # ask on a thin wing is not a loss. With the spot through a breakeven it closes at once.
 STOP_CONFIRM_CHECKS = 3
+ADJUST_BACKOFF = 30.0  # seconds before a strategy that has just adjusted (or tried to) is asked again
 
 
 class Guard:
@@ -58,6 +60,7 @@ class Guard:
         self.settings: Any = settings
         self.hub = hub
         self._retry: dict[str, tuple[float, float]] = {}  # structure id -> (next attempt, current wait)
+        self._adjusted: dict[str, float] = {}  # structure id -> the earliest the strategy is asked again
         self._breached: dict[str, int] = {}  # structure id -> guard checks in a row at or past its stop
 
     async def check_structures(self) -> str:
@@ -70,6 +73,7 @@ class Guard:
         now = time.time()
         self._retry = {sid: v for sid, v in self._retry.items() if sid in ids}
         self._breached = {sid: n for sid, n in self._breached.items() if sid in ids}
+        self._adjusted = {sid: at for sid, at in self._adjusted.items() if sid in ids}
         for st in rows:
             if st.status == "error":
                 reason = self._error_reason(st, now)
@@ -79,6 +83,8 @@ class Guard:
                 mine = [leg for leg in legs if leg.structure_id == st.id]
                 if is_directional(st):
                     await self.trading.trail(st, mine)
+                elif await self._adjust(st, mine, s, now):
+                    continue  # its legs have changed: its exits are read on the next check, on the new legs
                 reason = self.exit_reason(st, mine, s, now)
             if reason is None:
                 continue
@@ -93,6 +99,26 @@ class Guard:
                 log.exception("guard_exit_failed structure=%s reason=%s", st.id, reason)
         open_ = sum(st.status == "open" for st in rows)
         return f"{open_} open, {len(rows) - open_} in error, {acted} exited" + (f", {failed} failed" if failed else "")
+
+    async def _adjust(self, st: Structure, legs: list[Leg], s: Settings, now: float) -> bool:
+        """Ask the structure's strategy, if it adjusts, whether to change it; True when it did. Asked again no sooner than
+        `ADJUST_BACKOFF` seconds after a try, so a leg that will not fill is retried, never hammered."""
+        cls = registry.option(st.strategy)
+        if cls is None or not cls.adjusts or now < self._adjusted.get(st.id, 0.0):
+            return False
+        try:
+            desk = self.trading.desk
+            adj = registry.make(st.strategy, s.config(st.strategy).params).adjust(desk.option_context(st.underlying, desk.option_fee(st.underlying)), st, legs)  # type: ignore[union-attr]
+            if adj is None:
+                return False
+            self._adjusted[st.id] = now + ADJUST_BACKOFF
+            await self.trading.adjust(st.id, adj)
+            return True
+        except AppError as exc:  # no fresh price to decide on, or a refusal: the next check tries again
+            log.warning("adjust_not_made structure=%s reason=%s", st.id, exc)
+        except Exception:  # one structure must not keep the guard from every other one
+            log.exception("adjust_failed structure=%s", st.id)
+        return False
 
     def _error_reason(self, st: Structure, now: float) -> str | None:
         """When a structure in error is due another attempt at getting flat, and how."""
@@ -120,7 +146,7 @@ class Guard:
         # turned bull puts and condors that settled +2.5% to +5.5% into losses. A manual close still works.
         settle = held_to_settlement(st)
         bought = st.entry_cash < 0 and st.max_loss is not None  # a long option: settles at intrinsic, nothing to pin
-        floor = 0 if settle or bought else s.exit_before_expiry_minutes
+        floor = 0 if settle or bought or st.exit_at is not None else s.exit_before_expiry_minutes  # its own exit time replaces the generic one
         if floor and minutes_left <= floor:
             return f"time exit: {minutes_left:.0f} min to expiry"
         value = self.trading.valuation(st, legs)

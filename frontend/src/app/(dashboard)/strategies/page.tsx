@@ -11,16 +11,14 @@ import { useSWRConfig } from "swr";
 import { ParamsForm } from "@/components/strategies/params-form";
 import { Confirm } from "@/components/shared/confirm";
 import { PageHeader } from "@/components/shared/page";
-import { Empty, LoadError, Loading, Notice } from "@/components/shared/states";
+import { LoadError, Loading, Notice } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { ago, num } from "@/lib/format";
+import { ago } from "@/lib/format";
 import { useApi } from "@/lib/live";
-import type { JobStatus, SignalRow, StrategiesResponse, StrategyConfig, StrategyInfo } from "@/lib/types";
+import type { JobStatus, StrategiesResponse, StrategyConfig, StrategyInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const VERDICT = {
@@ -46,10 +44,8 @@ function JobLine({ label, job }: { label: string; job: JobStatus | null }) {
 
 export default function StrategiesPage() {
   const { mutate } = useSWRConfig();
-  const [filter, setFilter] = useState("");
   const [saving, setSaving] = useState("");
   const { data, error, isLoading } = useApi<StrategiesResponse>("/strategies", { refreshInterval: 15_000 });
-  const { data: signals, error: signalsError } = useApi<SignalRow[]>(`/strategies/signals${filter ? `?strategy=${filter}` : ""}`, { refreshInterval: 15_000 });
 
   async function change(name: string, body: Partial<StrategyConfig>, what: string) {
     setSaving(`${name}:${what}`);
@@ -65,7 +61,6 @@ export default function StrategiesPage() {
 
   const strategies = data?.strategies ?? [];
   const delta = data?.brokers.find((b) => b.name === "delta");
-  const perps = strategies.filter((s) => s.family === "perp");
 
   return (
     <div className="space-y-6">
@@ -109,69 +104,6 @@ export default function StrategiesPage() {
           </section>
         );
       })}
-
-      {perps.length > 0 && (
-        <Card>
-          <CardHeader>
-            <div className="space-y-1">
-              <CardTitle>
-                Signals <span className="num font-normal text-muted-foreground">{signals?.length ?? 0}</span>
-              </CardTitle>
-              <p className="text-xs text-muted-foreground">Every position a perpetual strategy opened, and every error, with why.</p>
-            </div>
-            <Select value={filter || "all"} onValueChange={(v) => setFilter(v === "all" ? "" : v)}>
-              <SelectTrigger size="sm" className="text-xs" aria-label="Filter by strategy">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="end">
-                <SelectItem value="all">All strategies</SelectItem>
-                {perps.map((s) => (
-                  <SelectItem key={s.name} value={s.name}>{s.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </CardHeader>
-          <CardContent className={signals && signals.length > 0 ? "p-0" : undefined}>
-            <LoadError error={signalsError} />
-            {signals && signals.length > 0 ? (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-24">When</TableHead>
-                      <TableHead>Symbol</TableHead>
-                      <TableHead>Strategy</TableHead>
-                      <TableHead>Side</TableHead>
-                      <TableHead>Action</TableHead>
-                      <TableHead>Entry</TableHead>
-                      <TableHead>Stop</TableHead>
-                      <TableHead>Target</TableHead>
-                      <TableHead>Why</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {signals.map((sig) => (
-                      <TableRow key={sig.id}>
-                        <TableCell className="num text-muted-foreground">{ago(sig.ts)}</TableCell>
-                        <TableCell className="num font-semibold">{sig.symbol}</TableCell>
-                        <TableCell>{strategies.find((s) => s.name === sig.strategy)?.label ?? sig.strategy}</TableCell>
-                        <TableCell>{sig.side ? <Badge variant={sig.side === "buy" ? "profit" : "loss"}>{sig.side}</Badge> : "—"}</TableCell>
-                        <TableCell><Badge variant={sig.action === "open" ? "primary" : sig.action === "error" ? "loss" : "outline"}>{sig.action}</Badge></TableCell>
-                        <TableCell className="num">{sig.entry ? num(sig.entry, 2) : "—"}</TableCell>
-                        <TableCell className="num text-loss">{sig.stop ? num(sig.stop, 2) : "—"}</TableCell>
-                        <TableCell className="num text-profit">{sig.target ? num(sig.target, 2) : "—"}</TableCell>
-                        <TableCell className="min-w-64 whitespace-normal text-muted-foreground">{sig.reason}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : (
-              <Empty title="No signals yet">A perpetual strategy checks every closed bar; when one opens a position, it is listed here with its reason.</Empty>
-            )}
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

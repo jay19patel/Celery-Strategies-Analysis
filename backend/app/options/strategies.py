@@ -69,6 +69,7 @@ class Plan:
     exit_at: float | None = None  # the guard closes it at the market from this time (before `expiry`)
     take_profit_pct: float | None = None  # of the debit or the maximum profit; 0 = no take profit
     stop_loss_pct: float | None = None  # of the debit or the credit
+    stop_loss_usd: float | None = None  # a hard loss limit in money, per set of the legs' ratios; over `stop_loss_pct`
     max_qty: int | None = None  # never more than this many of the legs' ratios, whatever the risk budget allows
 
     def specs(self, qty: int) -> list[LegSpec]:

@@ -19,7 +19,7 @@ That is what lets `assess` read a worst case for it, and what the "risk" check r
 How the pieces fit — this file is only the decision:
 
     resolve_expiries / strike_on   pure: listed expiries and strikes in, the contracts out (no clock, no network)
-    BtcMultiExpiry                 the strategy: `expiry()` is the entry window, `build()` the four legs as a `Plan`
+    YtBtcMultiExpiry               the strategy: `expiry()` is the entry window, `build()` the four legs as a `Plan`
     Plan (exit_at, take_profit_pct,
           stop_loss_pct, max_qty)  what this structure asks of the engine beyond its legs
     AutoTrader / TradingService    the cycle, the risk sizing, the gate, bought legs first, an unwind when a leg
@@ -51,6 +51,7 @@ from pydantic import Field, model_validator
 from app.errors import Refused
 from app.market.options import PERPETUALS, OptionQuote
 from app.options.strategies import Plan, PlanLeg, atm, leg_from_quote
+from app.strategies._options import strike_on
 from app.strategies.base import OptionContext, OptionStrategy, Params
 
 SCORE = 60  # a clock-driven structure: the entry window is its only gate, so it enters at the auto-trader's bar
@@ -77,12 +78,6 @@ def resolve_expiries(listed: Iterable[float], now: float, entry_from_hours: floa
     return Expiries(daily, min(later, key=lambda e: abs((e - daily) / 3600 - 24))) if later else None
 
 
-def strike_on(quotes: list[OptionQuote], kind: str, target: float, step: float) -> OptionQuote | None:
-    """The listed `kind` option at `target` rounded to the strike step, or None when it is not listed."""
-    want = round(target / step) * step
-    return next((q for q in quotes if q.kind == kind and abs(q.strike - want) < 1e-6), None)
-
-
 class MultiExpiryParams(Params):
     underlying: str = Field("BTC", description="Underlying traded")
     long_call_lots: int = Field(4, ge=1, le=100, description="Lots bought: ATM call, next-day expiry")
@@ -107,9 +102,9 @@ class MultiExpiryParams(Params):
         return self
 
 
-class BtcMultiExpiry(OptionStrategy):
-    name = "btc_multi_expiry"
-    label = "BTC Multi-Expiry"
+class YtBtcMultiExpiry(OptionStrategy):
+    name = "yt_btc_multi_expiry"
+    label = "YT BTC Multi-Expiry"
     view, premium, risk = "volatile", "debit", "defined"
     summary = "Long ATM straddle on the next-day expiry, short 1,000-point strangle on today's, held for the last hours of the daily."
     # No `credit / width`, probability or edge check: all are priced at one expiry and this structure has two.

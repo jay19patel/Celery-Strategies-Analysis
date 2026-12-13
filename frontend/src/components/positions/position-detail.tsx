@@ -101,6 +101,7 @@ export function PositionDetail({ id }: { id: string }) {
           <Badge variant="outline" className="capitalize">{s.broker}</Badge>
           <Badge variant="outline">{s.source}</Badge>
           <Badge variant="outline">{s.kind}</Badge>
+          {!!s.adjustments && <Badge variant="warn">adjusted ×{s.adjustments}</Badge>}
           {s.strategy_version != null && <span className="text-[11px] text-muted-foreground">strategy v{s.strategy_version}</span>}
         </div>
       )}
@@ -129,7 +130,7 @@ export function PositionDetail({ id }: { id: string }) {
 
           <Section title="Why">
             <div className="space-y-1.5 text-[13px] leading-relaxed">
-              <p><span className="text-muted-foreground">Opened: </span>{s.reason || (s.source === "manual" ? "from the dashboard" : s.decision_id ? `option strategy cycle #${s.decision_id} (see Option Decisions)` : "—")}</p>
+              <p><span className="text-muted-foreground">Opened: </span>{s.reason || (s.source === "manual" ? "from the dashboard" : s.decision_id ? `option strategy cycle #${s.decision_id} (see Signals)` : "—")}</p>
               {s.close_reason && <p><span className="text-muted-foreground">Closed: </span>{s.close_reason}</p>}
             </div>
           </Section>
