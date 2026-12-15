@@ -7,7 +7,7 @@ from typing import Any
 from app.market.options import OptionQuote
 from app.options import regime as r
 from app.options.strategies import Picked, otm_by_delta, wing
-from app.strategies._options import ShortDeltaWings
+from app.strategies._options import SHORT_DELTAS, ShortDeltaWings
 from app.strategies.base import OptionStrategy
 
 
@@ -17,6 +17,7 @@ class BullPutSpread(OptionStrategy):
     view, premium, risk = "bullish", "credit", "defined"
     summary = "Sell an OTM put, buy a lower put. Profits if price holds above the short strike."
     Params = ShortDeltaWings
+    search = ("short_delta", SHORT_DELTAS)
 
     def pick(self, quotes: list[OptionQuote], spot: float) -> Picked:
         sp = otm_by_delta(quotes, "put", spot, self.p.short_delta)

@@ -138,9 +138,9 @@ async def test_a_scheduled_event_before_expiry_keeps_every_seller_out(env: Any) 
     auto = make(env, event_times=[soon])
     d = await auto.decide("BTC", ["paper"])
     assert d["action"] == "skip"
-    statuses = {c["strategy"]: c.get("status", "") for c in d["candidates"]}
-    sellers = [k for k in statuses if registry.option(k).premium == "credit"]  # type: ignore[union-attr]
-    assert sellers and all("scheduled event" in statuses[k] for k in sellers)
+    built = {c["strategy"]: c.get("status", "") for c in d["candidates"] if "legs" in c}  # past their own window and checks
+    sellers = [k for k in built if registry.option(k).premium == "credit"]  # type: ignore[union-attr]
+    assert sellers and all("scheduled event" in built[k] for k in sellers)
     assert not opened()
 
     auto = make(env, event_times=[])

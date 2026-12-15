@@ -20,10 +20,9 @@ from pydantic import Field, model_validator
 from app.errors import Refused
 from app.market import options as chain
 from app.options.pricing import bs_price
-from app.options.strategies import Plan, build_plan
+from app.options.strategies import BUYER_CHECKS, Plan, build_plan
 from app.strategies.base import OptionContext, OptionStrategy, Params
 
-BUYER_CHECKS = ("liquidity", "edge at realised vol", "risk")
 SCORE = 60  # the edge scan is the gate: it enters at the auto-trader's bar
 
 

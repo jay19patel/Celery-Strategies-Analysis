@@ -17,7 +17,7 @@ function SidebarBody() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center gap-2.5 px-5">
-        <div className="grid size-8 place-items-center rounded-[9px] bg-primary text-white">
+        <div className="grid size-8 place-items-center rounded-[9px] bg-primary text-primary-foreground">
           <CandlestickChart className="size-[18px]" />
         </div>
         <div className="leading-tight">
@@ -39,7 +39,7 @@ function SidebarBody() {
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "flex h-9 items-center gap-2.5 rounded-[9px] px-2 text-[14px] font-medium transition-colors duration-100",
-                      active ? "bg-primary text-white" : "text-foreground hover:bg-secondary",
+                      active ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                     )}
                   >
                     <span className={cn("grid size-6 shrink-0 place-items-center rounded-[7px] text-white", item.tint)}>
@@ -47,7 +47,7 @@ function SidebarBody() {
                     </span>
                     <span className="truncate">{item.label}</span>
                     {item.href === "/positions" && !!open?.length && (
-                      <span className={cn("num ml-auto min-w-5 rounded-full px-1.5 text-center text-[12px] font-semibold", active ? "bg-white/25 text-white" : "text-muted-foreground")}>
+                      <span className={cn("num ml-auto min-w-5 rounded-full px-1.5 text-center text-[12px] font-semibold", active ? "bg-white/10 text-foreground" : "text-muted-foreground")}>
                         {open.length}
                       </span>
                     )}

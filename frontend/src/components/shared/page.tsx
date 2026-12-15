@@ -5,7 +5,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
       <div className="min-w-0">
-        <h1 data-large-title className="text-[30px] font-bold leading-tight tracking-[-0.025em] text-foreground sm:text-[28px]">
+        <h1 data-large-title className="text-[34px] font-semibold leading-[1.05] tracking-[-0.025em] text-hero sm:text-[40px]">
           {title}
         </h1>
         {description && <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-muted-foreground sm:text-sm">{description}</p>}

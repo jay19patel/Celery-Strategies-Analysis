@@ -7,7 +7,7 @@ from typing import Any
 from app.market.options import OptionQuote
 from app.options import regime as r
 from app.options.strategies import Picked, atm, wing
-from app.strategies._options import Wings
+from app.strategies._options import WING_WIDTHS, Wings
 from app.strategies.base import OptionStrategy
 
 
@@ -20,6 +20,7 @@ class IronButterfly(OptionStrategy):
     # construction; the credit it takes for that is what credit / width and the edge judge.
     required_checks = ("liquidity", "credit / width", "edge at realised vol")
     Params = Wings
+    search = ("wing_width_pct", WING_WIDTHS)
 
     def pick(self, quotes: list[OptionQuote], spot: float) -> Picked:
         both = atm(quotes, spot)

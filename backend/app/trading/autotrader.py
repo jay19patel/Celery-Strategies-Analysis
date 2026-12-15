@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections.abc import Callable
 from typing import Any
 
 from sqlmodel import col, select
@@ -35,6 +36,7 @@ from app.options.assess import unit_risk
 from app.options.strategies import Plan
 from app.settings import Settings
 from app.strategies import registry
+from app.strategies.base import OptionContext
 from app.trading.desk import Desk
 from app.trading.risk import AUTO_SOURCES, day_start, per_strategy, trading_day
 from app.trading.service import HELD, TradingService
@@ -62,6 +64,52 @@ def _edge(c: dict[str, Any]) -> float:
     a = c["analysis"]
     ev = (a.get("expected_value_realised") or 0.0) - (a.get("round_trip_fees") or 0.0)
     return ev / a["max_loss"] if a["max_loss"] else ev
+
+
+async def best_plan(
+    desk: Desk, name: str, params: dict[str, Any], ctx: OptionContext, traded: Callable[[float], bool] = lambda expiry: False,
+) -> dict[str, Any]:
+    """What one strategy would open now: built on every expiry it may trade and at every strike distance it searches
+    (`OptionStrategy.search`), scored at that expiry and assessed. Of those passing every required check, the one with the
+    most expected per unit risked per day held (`rate`): a structure holds its slot until it expires. With none passing,
+    what stopped the one that came closest. The backtest replays through this same function."""
+    base = registry.make(name, params)
+    key, values = base.search or ("", ())
+    variants = [base, *(registry.make(name, params | {key: v}) for v in values if v != getattr(base.p, key))]
+    tried: list[dict[str, Any]] = []
+    for expiry in base.expiries(ctx):
+        if base.once_per_expiry and traded(expiry):
+            tried.append({"stage": 0, "status": "already traded on this expiry"})
+            continue
+        score, reasons = base.score(ctx.regime(expiry))
+        seen = {"score": score, "reasons": reasons, "expiry": expiry}
+        if score < MIN_SCORE:
+            tried.append(seen | {"stage": 1, "status": f"score {score} under {MIN_SCORE}"})
+            continue
+        for v in variants:
+            try:
+                plan = v.build(ctx, expiry)
+            except Refused as exc:
+                tried.append(seen | {"stage": 2, "status": str(exc)})
+                continue
+            if plan is None:
+                tried.append(seen | {"stage": 2, "status": f"the chain for that expiry cannot make a {base.label}"})
+                continue
+            a = await desk.assess(plan, 1)
+            failed = [c["name"] for c in a["checks"] if c["required"] and not c["ok"]]
+            edge = _edge(a)
+            if failed:
+                status = "failed " + ", ".join(failed)
+            elif base.edge_gated and edge < MIN_EDGE:
+                status = f"expected {100 * edge:+.1f}% of its worst case after fees, under {100 * MIN_EDGE:g}%: not worth the slot"
+            else:
+                status = "candidate"
+            chosen = [f"{key} {getattr(v.p, key):g}, {(expiry - ctx.now) / 3600:.0f}h to expiry: the best of {len(variants)} x expiries"] if key else []
+            tried.append(seen | {"stage": 4 if status == "candidate" else 3, "status": status, "plan": plan, "assessment": a,
+                                 "rate": edge / max((expiry - ctx.now) / 86_400, 0.25), "reasons": reasons + chosen})
+    if not tried:
+        return {"status": base.expiry_note()}
+    return max(tried, key=lambda t: (t["stage"], t.get("rate", -math.inf)))
 
 
 def _compact(assessment: dict[str, Any]) -> dict[str, Any]:
@@ -172,32 +220,15 @@ class AutoTrader:
         for name, plugin in strategies.items():
             entry: dict[str, Any] = {"strategy": name, "label": plugin.label}
             considered.append(entry)
-            expiry = plugin.expiry(ctx)
-            if expiry is None:
-                entry["status"] = plugin.expiry_note()
+            best = await best_plan(self.desk, name, s.config(name).params, ctx, lambda e, n=name: self._traded(n, underlying, e))  # type: ignore[misc]
+            plan, assessment, rate = best.pop("plan", None), best.pop("assessment", None), best.pop("rate", None)
+            best.pop("stage", None)
+            entry |= best
+            if assessment is not None:
+                entry.update(_compact(assessment))
+            if plan is None or entry["status"] != "candidate":
                 continue
-            if plugin.once_per_expiry and self._traded(name, underlying, expiry):
-                entry["status"] = "already traded on this expiry"
-                continue
-            score, reasons = plugin.score(ctx.regime(expiry))
-            entry |= {"score": score, "reasons": reasons, "expiry": expiry}
-            if score < MIN_SCORE:
-                entry["status"] = f"score {score} under {MIN_SCORE}"
-                continue
-            try:
-                plan = plugin.build(ctx, expiry)
-            except Refused as exc:
-                entry["status"] = str(exc)
-                continue
-            if plan is None:
-                entry["status"] = f"the chain for that expiry cannot make a {plugin.label}"
-                continue
-            assessment = await self.desk.assess(plan, 1)
-            entry.update(_compact(assessment))
-            failed = [c["name"] for c in assessment["checks"] if c["required"] and not c["ok"]]
-            if failed:
-                entry["status"] = "failed " + ", ".join(failed)
-                continue
+            score, reasons = entry["score"], entry["reasons"]
             plans[name] = plan
             # The account's own rules, after the strategy's.
             if name in stopped:
@@ -209,16 +240,13 @@ class AutoTrader:
             if len(rooms := {b: why for b in targets if (why := self._room(b, underlying, name))}) == len(targets):
                 entry["status"] = "no room: " + "; ".join(f"{b} {why}" for b, why in rooms.items())
                 continue
-            if plugin.premium == "credit" and (event := s.event_between(ctx.now, expiry)):
+            if plugin.premium == "credit" and (event := s.event_between(ctx.now, plan.expiry)):
                 entry["status"] = f"scheduled event at {event} UTC before expiry"
                 continue
-            if plugin.edge_gated and (e := _edge(assessment)) < MIN_EDGE:
-                entry["status"] = f"expected {100 * e:+.1f}% of its worst case after fees, under {100 * MIN_EDGE:g}%: not worth the slot"
-                continue
             entry["status"] = "candidate"
-            passing.append(assessment | {"score": score, "reasons": reasons})
-        # The regime score is the gate; among those through it, the most expected per unit risked wins.
-        passing.sort(key=lambda c: (_edge(c), c["score"]), reverse=True)
+            passing.append(assessment | {"score": score, "reasons": reasons, "rate": rate})
+        # The regime score is the gate; among those through it, the most expected per unit risked per day held wins.
+        passing.sort(key=lambda c: (c["rate"], c["score"]), reverse=True)
         dec.candidates = considered
         top = passing[:MAX_CANDIDATES]
         chosen = top[0] if top else None

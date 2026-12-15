@@ -62,9 +62,8 @@ class Desk:
 
     def realised(self, underlying: str) -> dict[str, float | None]:
         """Realised volatility over 24h and 7d from the stored 15m bars (close-to-close), over 24h from
-        their ranges, and the next day's as the HAR model forecasts it; the highest of them is the
-        reference a seller's premium is measured against, the lowest (`floor`) the one a buyer's
-        is — each side judged on the number least kind to it."""
+        their ranges, and the next day's as the HAR model forecasts it: the `reference` a seller's premium is measured
+        against and the `floor` a buyer's (`regime.references`)."""
         bars = self.feed.bars(chain.PERPETUALS[underlying], RV_BARS["7d"])
         last = bars[-1]["time"] if bars else 0
         cached = self._rv.get(underlying)
@@ -77,8 +76,7 @@ class Desk:
         out["range_24h"] = parkinson_vol(bars[-96:], 0.25) if len(bars) >= 96 else None
         out["forecast_24h"] = har_forecast(self.feed.bars(chain.PERPETUALS[underlying], HAR_BARS), 0.25)
         known = [v for v in out.values() if v]
-        out["reference"] = max(known) if known else None
-        out["floor"] = min(known) if known else None
+        out["reference"], out["floor"] = regime_mod.references(known, out["forecast_24h"])
         self._rv[underlying] = (last, out)
         return out
 

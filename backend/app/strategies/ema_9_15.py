@@ -6,11 +6,12 @@
 Entries are evaluated only after the candle closes. The signal candle sets the stop (its low for a
 buy, its high for a sell) and the target is reward_r times that risk away.
 
-Kept at the owner's request, OFF by default: it loses on every timeframe. Backtested 2019-2026 in
+On at the owner's request, though it loses on every timeframe. Backtested 2019-2026 in
 Master Backtester with this engine's execution and Delta costs (5m, 15m, 1h, 4h and 1d; candle or
 2 ATR stop; 2R or 3R; with and without the 200 EMA and the trail): none of 80 variants was positive
 on BTC+ETH in 2025-26. This 5m rule as written: about -0.3R a trade over thousands of trades, the
-same on SOL and XRP. Switch it on with its paper switch off to watch it in the lab at no cost.
+same on SOL and XRP. It trades on paper, and `trading/edge.py` cuts its size once its own record
+says it loses.
 """
 
 from __future__ import annotations
@@ -37,7 +38,6 @@ class Ema915(Strategy):
     target_rule = "reward_r x the stop distance"
     interval = "5m"
     lookback = 200
-    default_on = False  # every backtested variant loses: see the docstring
     Params = Ema915Params
 
     def decide(self, ctx: Context) -> Decision:

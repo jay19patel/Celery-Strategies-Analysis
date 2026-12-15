@@ -335,7 +335,7 @@ export interface Structure {
   exit_at?: number | null;
   /** how many times the strategy has rolled a leg of it */
   adjustments?: number;
-  // A perpetual's exits as % from entry (positive is profit), and its trailing stop.
+  // A perpetual's exits as % from entry (positive is profit), and its trailing stop (absent for a strategy that does not trail).
   stop_pct?: number | null;
   target_pct?: number | null;
   initial_stop_pct?: number | null;
@@ -347,6 +347,8 @@ export interface Structure {
     best: number | null;
     best_pct: number | null;
     locked_in_pct: number | null;
+    /** the price from which the stop starts to trail (+1R) */
+    start: number | null;
     rule: string;
   };
   exit_prices?: { target: number; stop: number }; // one option: its premium at the take profit and the stop

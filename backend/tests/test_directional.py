@@ -173,8 +173,8 @@ def flat(n: int = 20) -> list[Candle]:
     return [Candle(MIDNIGHT + i * 300, 100.0, 100.0, 100.0, 100.0, 10.0) for i in range(n)]
 
 
-def test_ema_9_15_is_off_until_the_owner_switches_it_on() -> None:
-    assert Ema915.default_on is False
+def test_ema_9_15_is_on_at_the_owners_request() -> None:
+    assert Ema915.default_on is True
 
 
 def test_ema_9_15_buys_a_close_over_ema_15_after_a_close_under_it() -> None:

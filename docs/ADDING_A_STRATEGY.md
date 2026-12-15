@@ -23,7 +23,7 @@ Then, in the new file:
    wrong and the target a price beyond the entry.
 4. A strategy sees the closed bars of its own `interval` and nothing else, so everything it reads
    is in the stored history and it can be backtested.
-5. A strategy held for days sets `trails = False`: the guard's trailing stop (from +1R, 1R behind)
+5. A strategy held for days sets `trails = False`: the guard's trailing stop (from +1R: half the best gain kept, and 1R behind)
    gave back most of a 4h trend's edge in backtests. Its stop then stays where `decide()` set it.
 
 ## An option structure
@@ -36,6 +36,8 @@ Subclass `OptionStrategy` (`app/strategies/base.py`). See `iron_condor.py` for t
   strike numbers. `_options.py` has the common ones.
 - `pick(quotes, spot)` returns `(quote, side)` pairs from one expiry's chain, using the pickers in
   `app/options/strategies.py` (`otm_by_delta`, `atm`, `wing`).
+- `search = ("short_delta", SHORT_DELTAS)` (see `_options.py`) lets the auto-trader build it on every expiry in its
+  window and at each of those values, and offer the one with the most expected per unit risked per day (`autotrader.best_plan`).
 - `score(regime)` returns 0–100 and the reason for every point, from the helpers in
   `app/options/regime.py`. A strategy needs `MIN_SCORE` (60) before it is built.
 - Override `expiry(ctx)` or `build(ctx, expiry)` only if it does not trade a strike rule on the

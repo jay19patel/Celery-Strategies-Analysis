@@ -49,8 +49,19 @@ def lifecycle(st: Structure | None, legs: list[Leg]) -> State:
     return State.ACTIVE
 
 
+# What a strike-rule strategy searches (`OptionStrategy.search`): from 0.10 to 0.30 |delta| a short strike sits at 70-90%
+# odds of expiring out of the money; a butterfly's wings and a debit spread's bought strike over the same kind of span.
+SHORT_DELTAS = (0.10, 0.14, 0.18, 0.22, 0.26, 0.30)
+WING_WIDTHS = (1.0, 2.0, 3.0)
+LONG_DELTAS = (0.35, 0.45, 0.55)
+
+
 class ShortDelta(OptionParams):
     short_delta: float = Field(0.18, ge=0.05, le=0.45, description="|delta| of the sold strikes")
+
+
+class LongDelta(OptionParams):
+    long_delta: float = Field(0.45, ge=0.2, le=0.6, description="|delta| of the bought strike")
 
 
 class Wings(OptionParams):
@@ -59,3 +70,7 @@ class Wings(OptionParams):
 
 class ShortDeltaWings(ShortDelta, Wings):
     pass
+
+
+class LongDeltaWings(LongDelta, Wings):
+    wing_width_pct: float = Field(2.0, ge=0.25, le=15, description="The sold strike this % of spot beyond the bought one")

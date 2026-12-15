@@ -1,203 +1,158 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* An editorial palette: warm paper and near-black ink, hairline rules instead of shadows. Indigo for
-   actions; green and red only for money; orange for caution. Follows the system appearance. */
+/* CRED: a near-black navy canvas, soft raised surfaces, muted blue-grey type. Deep indigo for the one
+   main action, a lighter indigo for links and selection; green and red only for money; orange for caution.
+   Dark only. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --radius: 0.75rem;
   /* The live tape across the very top, above the sidebar and the bar; it carries the notch inset. */
   --ticker-h: calc(2rem + 1px + env(safe-area-inset-top, 0px)); /* the strip and its hairline border */
-  --background: #fafaf9;
-  --foreground: #0f0f10;
-  --card: #ffffff;
-  --card-foreground: #0f0f10;
-  --popover: #ffffff;
-  --popover-foreground: #0f0f10;
-  --primary: #3b5bdb;
-  --primary-foreground: #ffffff;
-  --secondary: rgb(118 118 128 / 0.12);
-  --secondary-foreground: #0f0f10;
-  --muted: rgb(118 118 128 / 0.12);
-  --muted-foreground: #6b6b73;
-  --accent: rgb(59 91 219 / 0.1);
-  --accent-foreground: #3b5bdb;
-  --destructive: #c62a2f;
-  --border: #e9e9e7;
-  --separator: #e9e9e7;
-  --input: rgb(118 118 128 / 0.12);
-  --ring: rgb(59 91 219 / 0.45);
-  --profit: #18794e;
-  --profit-soft: rgb(24 121 78 / 0.1);
-  --loss: #c62a2f;
-  --loss-soft: rgb(198 42 47 / 0.09);
-  --warn: #c93400;
-  --warn-soft: rgb(255 149 0 / 0.14);
-  --sidebar: rgb(246 246 248 / 0.8);
-  --material: rgb(249 249 251 / 0.78);
-  --chart-grid: rgb(60 60 67 / 0.08);
-  --chart-ref: #aeaeb2;
-  --chart-text: #6b6b73;
-  --shimmer-a: rgb(118 118 128 / 0.08);
-  --shimmer-b: rgb(118 118 128 / 0.16);
+  --background: #0e1017;
+  --foreground: #e8ecf1;
+  --hero: #8fa6b3;
+  --card: #161a24;
+  --card-foreground: #e8ecf1;
+  --popover: #1e2433;
+  --popover-foreground: #e8ecf1;
+  --primary: #8b90f0;
+  --primary-foreground: #0e1017;
+  --cta: #4449b8;
+  --secondary: #1e2433;
+  --secondary-foreground: #e8ecf1;
+  --muted: #1e2433;
+  --muted-foreground: #8a96a8;
+  --accent: rgb(139 144 240 / 0.14);
+  --accent-foreground: #8b90f0;
+  --destructive: #f2666b;
+  --border: rgb(255 255 255 / 0.06);
+  --separator: rgb(255 255 255 / 0.05);
+  --input: #1e2433;
+  --ring: rgb(139 144 240 / 0.55);
+  --profit: #3cc48f;
+  --profit-soft: rgb(60 196 143 / 0.14);
+  --loss: #f2666b;
+  --loss-soft: rgb(242 102 107 / 0.14);
+  --warn: #ff9f0a;
+  --warn-soft: rgb(255 159 10 / 0.16);
+  --sidebar: rgb(14 16 23 / 0.86);
+  --material: rgb(22 26 36 / 0.78);
+  --chart-grid: rgb(143 166 179 / 0.08);
+  --chart-ref: #5c6678;
+  --chart-text: #8a96a8;
+  --shimmer-a: rgb(143 166 179 / 0.08);
+  --shimmer-b: rgb(143 166 179 / 0.16);
 
-  /* Slate is the app's neutral ramp; it follows Apple's grays rather than Tailwind's blue-tinted ones. */
-  --color-slate-50: #f9f9fb;
-  --color-slate-100: #f2f2f7;
-  --color-slate-200: #e5e5ea;
-  --color-slate-300: #d1d1d6;
-  --color-slate-400: #a1a1a6;
-  --color-slate-500: #6e6e73;
-  --color-slate-600: #545458;
-  --color-slate-700: #3a3a3c;
-  --color-slate-800: #1c1c1e;
-  --color-slate-900: #111113;
-  --color-slate-950: #000000;
-}
+  /* Slate is the app's neutral ramp, in CRED's blue-tinted greys. */
+  --color-slate-50: #161a24;
+  --color-slate-100: #1e2433;
+  --color-slate-200: #2a3142;
+  --color-slate-300: #363e52;
+  --color-slate-400: #5c6678;
+  --color-slate-500: #8a96a8;
+  --color-slate-600: #a3aebd;
+  --color-slate-700: #c3cbd6;
+  --color-slate-800: #dfe4ea;
+  --color-slate-900: #eef1f5;
+  --color-slate-950: #ffffff;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0b0b0c;
-    --foreground: #f4f4f5;
-    --card: #111113;
-    --card-foreground: #f4f4f5;
-    --popover: #161618;
-    --popover-foreground: #f4f4f5;
-    --primary: #6b8cff;
-    --secondary: rgb(118 118 128 / 0.24);
-    --secondary-foreground: #f4f4f5;
-    --muted: rgb(118 118 128 / 0.24);
-    --muted-foreground: #8b8b93;
-    --accent: rgb(107 140 255 / 0.16);
-    --accent-foreground: #6b8cff;
-    --destructive: #f0565b;
-    --border: #232326;
-    --separator: #232326;
-    --input: rgb(118 118 128 / 0.24);
-    --ring: rgb(107 140 255 / 0.55);
-    --profit: #2fbf71;
-    --profit-soft: rgb(47 191 113 / 0.14);
-    --loss: #f0565b;
-    --loss-soft: rgb(240 86 91 / 0.14);
-    --warn: #ff9f0a;
-    --warn-soft: rgb(255 159 10 / 0.16);
-    --sidebar: rgb(22 22 24 / 0.82);
-    --material: rgb(28 28 30 / 0.74);
-    --chart-grid: rgb(235 235 245 / 0.07);
-    --chart-ref: #636366;
-    --chart-text: #8b8b93;
-    --shimmer-a: rgb(118 118 128 / 0.14);
-    --shimmer-b: rgb(118 118 128 / 0.26);
-
-    --color-slate-50: #1c1c1e;
-    --color-slate-100: #2c2c2e;
-    --color-slate-200: #3a3a3c;
-    --color-slate-300: #48484a;
-    --color-slate-400: #6e6e73;
-    --color-slate-500: #98989f;
-    --color-slate-600: #aeaeb2;
-    --color-slate-700: #c7c7cc;
-    --color-slate-800: #e5e5ea;
-    --color-slate-900: #f2f2f7;
-    --color-slate-950: #ffffff;
-
-    /* Tinted surfaces stay tinted: each hue's ramp turns over, so a pale fill becomes a deep one and
-       dark text on it becomes light. */
-    --color-amber-50: oklch(27.9% 0.077 45.635);
-    --color-amber-100: oklch(41.4% 0.112 45.904);
-    --color-amber-200: oklch(47.3% 0.137 46.201);
-    --color-amber-300: oklch(55.5% 0.163 48.998);
-    --color-amber-400: oklch(66.6% 0.179 58.318);
-    --color-amber-600: oklch(82.8% 0.189 84.429);
-    --color-amber-700: oklch(87.9% 0.169 91.605);
-    --color-amber-800: oklch(92.4% 0.12 95.746);
-    --color-amber-900: oklch(96.2% 0.059 95.617);
-    --color-amber-950: oklch(98.7% 0.022 95.277);
-    --color-blue-50: oklch(28.2% 0.091 267.935);
-    --color-blue-100: oklch(37.9% 0.146 265.522);
-    --color-blue-200: oklch(42.4% 0.199 265.638);
-    --color-blue-300: oklch(48.8% 0.243 264.376);
-    --color-blue-400: oklch(54.6% 0.245 262.881);
-    --color-blue-600: oklch(70.7% 0.165 254.624);
-    --color-blue-700: oklch(80.9% 0.105 251.813);
-    --color-blue-800: oklch(88.2% 0.059 254.128);
-    --color-blue-900: oklch(93.2% 0.032 255.585);
-    --color-blue-950: oklch(97% 0.014 254.604);
-    --color-purple-50: oklch(29.1% 0.149 302.717);
-    --color-purple-100: oklch(38.1% 0.176 304.987);
-    --color-purple-200: oklch(43.8% 0.218 303.724);
-    --color-purple-300: oklch(49.6% 0.265 301.924);
-    --color-purple-400: oklch(55.8% 0.288 302.321);
-    --color-purple-600: oklch(71.4% 0.203 305.504);
-    --color-purple-700: oklch(82.7% 0.119 306.383);
-    --color-purple-800: oklch(90.2% 0.063 306.703);
-    --color-purple-900: oklch(94.6% 0.033 307.174);
-    --color-purple-950: oklch(97.7% 0.014 308.299);
-    --color-red-50: oklch(25.8% 0.092 26.042);
-    --color-red-100: oklch(39.6% 0.141 25.723);
-    --color-red-200: oklch(44.4% 0.177 26.899);
-    --color-red-300: oklch(50.5% 0.213 27.518);
-    --color-red-400: oklch(57.7% 0.245 27.325);
-    --color-red-600: oklch(70.4% 0.191 22.216);
-    --color-red-700: oklch(80.8% 0.114 19.571);
-    --color-red-800: oklch(88.5% 0.062 18.334);
-    --color-red-900: oklch(93.6% 0.032 17.717);
-    --color-red-950: oklch(97.1% 0.013 17.38);
-    --color-indigo-50: oklch(25.7% 0.09 281.288);
-    --color-indigo-100: oklch(35.9% 0.144 278.697);
-    --color-indigo-200: oklch(39.8% 0.195 277.366);
-    --color-indigo-300: oklch(45.7% 0.24 277.023);
-    --color-indigo-400: oklch(51.1% 0.262 276.966);
-    --color-indigo-600: oklch(67.3% 0.182 276.935);
-    --color-indigo-700: oklch(78.5% 0.115 274.713);
-    --color-indigo-800: oklch(87% 0.065 274.039);
-    --color-indigo-900: oklch(93% 0.034 272.788);
-    --color-indigo-950: oklch(96.2% 0.018 272.314);
-    --color-green-50: oklch(26.6% 0.065 152.934);
-    --color-green-100: oklch(39.3% 0.095 152.535);
-    --color-green-200: oklch(44.8% 0.119 151.328);
-    --color-green-300: oklch(52.7% 0.154 150.069);
-    --color-green-400: oklch(62.7% 0.194 149.214);
-    --color-green-600: oklch(79.2% 0.209 151.711);
-    --color-green-700: oklch(87.1% 0.15 154.449);
-    --color-green-800: oklch(92.5% 0.084 155.995);
-    --color-green-900: oklch(96.2% 0.044 156.743);
-    --color-green-950: oklch(98.2% 0.018 155.826);
-    --color-rose-50: oklch(27.1% 0.105 12.094);
-    --color-rose-100: oklch(41% 0.159 10.272);
-    --color-rose-200: oklch(45.5% 0.188 13.697);
-    --color-rose-300: oklch(51.4% 0.222 16.935);
-    --color-rose-400: oklch(58.6% 0.253 17.585);
-    --color-rose-600: oklch(71.2% 0.194 13.428);
-    --color-rose-700: oklch(81% 0.117 11.638);
-    --color-rose-800: oklch(89.2% 0.058 10.001);
-    --color-rose-900: oklch(94.1% 0.03 12.58);
-    --color-rose-950: oklch(96.9% 0.015 12.422);
-    --color-orange-50: oklch(26.6% 0.079 36.259);
-    --color-orange-100: oklch(40.8% 0.123 38.172);
-    --color-orange-200: oklch(47% 0.157 37.304);
-    --color-orange-300: oklch(55.3% 0.195 38.402);
-    --color-orange-400: oklch(64.6% 0.222 41.116);
-    --color-orange-600: oklch(75% 0.183 55.934);
-    --color-orange-700: oklch(83.7% 0.128 66.29);
-    --color-orange-800: oklch(90.1% 0.076 70.697);
-    --color-orange-900: oklch(95.4% 0.038 75.164);
-    --color-orange-950: oklch(98% 0.016 73.684);
-    --color-emerald-50: oklch(26.2% 0.051 172.552);
-    --color-emerald-100: oklch(37.8% 0.077 168.94);
-    --color-emerald-200: oklch(43.2% 0.095 166.913);
-    --color-emerald-300: oklch(50.8% 0.118 165.612);
-    --color-emerald-400: oklch(59.6% 0.145 163.225);
-    --color-emerald-600: oklch(76.5% 0.177 163.223);
-    --color-emerald-700: oklch(84.5% 0.143 164.978);
-    --color-emerald-800: oklch(90.5% 0.093 164.15);
-    --color-emerald-900: oklch(95% 0.052 163.051);
-    --color-emerald-950: oklch(97.9% 0.021 166.113);
-  }
+  /* Tinted surfaces stay tinted: each hue's ramp turns over, so a pale fill becomes a deep one and
+     dark text on it becomes light. */
+  --color-amber-50: oklch(27.9% 0.077 45.635);
+  --color-amber-100: oklch(41.4% 0.112 45.904);
+  --color-amber-200: oklch(47.3% 0.137 46.201);
+  --color-amber-300: oklch(55.5% 0.163 48.998);
+  --color-amber-400: oklch(66.6% 0.179 58.318);
+  --color-amber-600: oklch(82.8% 0.189 84.429);
+  --color-amber-700: oklch(87.9% 0.169 91.605);
+  --color-amber-800: oklch(92.4% 0.12 95.746);
+  --color-amber-900: oklch(96.2% 0.059 95.617);
+  --color-amber-950: oklch(98.7% 0.022 95.277);
+  --color-blue-50: oklch(28.2% 0.091 267.935);
+  --color-blue-100: oklch(37.9% 0.146 265.522);
+  --color-blue-200: oklch(42.4% 0.199 265.638);
+  --color-blue-300: oklch(48.8% 0.243 264.376);
+  --color-blue-400: oklch(54.6% 0.245 262.881);
+  --color-blue-600: oklch(70.7% 0.165 254.624);
+  --color-blue-700: oklch(80.9% 0.105 251.813);
+  --color-blue-800: oklch(88.2% 0.059 254.128);
+  --color-blue-900: oklch(93.2% 0.032 255.585);
+  --color-blue-950: oklch(97% 0.014 254.604);
+  --color-purple-50: oklch(29.1% 0.149 302.717);
+  --color-purple-100: oklch(38.1% 0.176 304.987);
+  --color-purple-200: oklch(43.8% 0.218 303.724);
+  --color-purple-300: oklch(49.6% 0.265 301.924);
+  --color-purple-400: oklch(55.8% 0.288 302.321);
+  --color-purple-600: oklch(71.4% 0.203 305.504);
+  --color-purple-700: oklch(82.7% 0.119 306.383);
+  --color-purple-800: oklch(90.2% 0.063 306.703);
+  --color-purple-900: oklch(94.6% 0.033 307.174);
+  --color-purple-950: oklch(97.7% 0.014 308.299);
+  --color-red-50: oklch(25.8% 0.092 26.042);
+  --color-red-100: oklch(39.6% 0.141 25.723);
+  --color-red-200: oklch(44.4% 0.177 26.899);
+  --color-red-300: oklch(50.5% 0.213 27.518);
+  --color-red-400: oklch(57.7% 0.245 27.325);
+  --color-red-600: oklch(70.4% 0.191 22.216);
+  --color-red-700: oklch(80.8% 0.114 19.571);
+  --color-red-800: oklch(88.5% 0.062 18.334);
+  --color-red-900: oklch(93.6% 0.032 17.717);
+  --color-red-950: oklch(97.1% 0.013 17.38);
+  --color-indigo-50: oklch(25.7% 0.09 281.288);
+  --color-indigo-100: oklch(35.9% 0.144 278.697);
+  --color-indigo-200: oklch(39.8% 0.195 277.366);
+  --color-indigo-300: oklch(45.7% 0.24 277.023);
+  --color-indigo-400: oklch(51.1% 0.262 276.966);
+  --color-indigo-600: oklch(67.3% 0.182 276.935);
+  --color-indigo-700: oklch(78.5% 0.115 274.713);
+  --color-indigo-800: oklch(87% 0.065 274.039);
+  --color-indigo-900: oklch(93% 0.034 272.788);
+  --color-indigo-950: oklch(96.2% 0.018 272.314);
+  --color-green-50: oklch(26.6% 0.065 152.934);
+  --color-green-100: oklch(39.3% 0.095 152.535);
+  --color-green-200: oklch(44.8% 0.119 151.328);
+  --color-green-300: oklch(52.7% 0.154 150.069);
+  --color-green-400: oklch(62.7% 0.194 149.214);
+  --color-green-600: oklch(79.2% 0.209 151.711);
+  --color-green-700: oklch(87.1% 0.15 154.449);
+  --color-green-800: oklch(92.5% 0.084 155.995);
+  --color-green-900: oklch(96.2% 0.044 156.743);
+  --color-green-950: oklch(98.2% 0.018 155.826);
+  --color-rose-50: oklch(27.1% 0.105 12.094);
+  --color-rose-100: oklch(41% 0.159 10.272);
+  --color-rose-200: oklch(45.5% 0.188 13.697);
+  --color-rose-300: oklch(51.4% 0.222 16.935);
+  --color-rose-400: oklch(58.6% 0.253 17.585);
+  --color-rose-600: oklch(71.2% 0.194 13.428);
+  --color-rose-700: oklch(81% 0.117 11.638);
+  --color-rose-800: oklch(89.2% 0.058 10.001);
+  --color-rose-900: oklch(94.1% 0.03 12.58);
+  --color-rose-950: oklch(96.9% 0.015 12.422);
+  --color-orange-50: oklch(26.6% 0.079 36.259);
+  --color-orange-100: oklch(40.8% 0.123 38.172);
+  --color-orange-200: oklch(47% 0.157 37.304);
+  --color-orange-300: oklch(55.3% 0.195 38.402);
+  --color-orange-400: oklch(64.6% 0.222 41.116);
+  --color-orange-600: oklch(75% 0.183 55.934);
+  --color-orange-700: oklch(83.7% 0.128 66.29);
+  --color-orange-800: oklch(90.1% 0.076 70.697);
+  --color-orange-900: oklch(95.4% 0.038 75.164);
+  --color-orange-950: oklch(98% 0.016 73.684);
+  --color-emerald-50: oklch(26.2% 0.051 172.552);
+  --color-emerald-100: oklch(37.8% 0.077 168.94);
+  --color-emerald-200: oklch(43.2% 0.095 166.913);
+  --color-emerald-300: oklch(50.8% 0.118 165.612);
+  --color-emerald-400: oklch(59.6% 0.145 163.225);
+  --color-emerald-600: oklch(76.5% 0.177 163.223);
+  --color-emerald-700: oklch(84.5% 0.143 164.978);
+  --color-emerald-800: oklch(90.5% 0.093 164.15);
+  --color-emerald-900: oklch(95% 0.052 163.051);
+  --color-emerald-950: oklch(97.9% 0.021 166.113);
 }
 
 @theme inline {
-  --font-sans: var(--font-geist), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-sans: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -211,6 +166,8 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-cta: var(--cta);
+  --color-hero: var(--hero);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -246,6 +203,10 @@
     font-size: 15px;
     letter-spacing: -0.008em;
     touch-action: manipulation;
+    /* CRED's topographic texture: contour lines barely above the canvas. */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640' fill='none' stroke='%23ffffff' stroke-opacity='0.04' stroke-width='1.2'%3E%3Cpath d='M0 110C80 50 240 50 320 110S560 170 640 110'/%3E%3Cpath d='M0 160C80 100 240 100 320 160S560 220 640 160'/%3E%3Cpath d='M0 210C80 150 240 150 320 210S560 270 640 210'/%3E%3Cpath d='M0 560C80 500 240 500 320 560S560 620 640 560'/%3E%3Cellipse cx='470' cy='380' rx='120' ry='80'/%3E%3Cellipse cx='470' cy='380' rx='80' ry='50'/%3E%3Cellipse cx='470' cy='380' rx='40' ry='22'/%3E%3C/svg%3E");
+    background-size: 640px 640px;
+    background-attachment: fixed;
     /* A stray wide child must never make the whole page pan sideways on a phone. */
     overflow-x: clip;
   }
@@ -264,9 +225,8 @@
     -webkit-user-select: none;
     user-select: none;
   }
-  /* Figures in Geist Mono with tabular digits, so columns align and live numbers never shift sideways. */
+  /* Figures with tabular digits, so columns align and live numbers never shift sideways. */
   .num {
-    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
   }

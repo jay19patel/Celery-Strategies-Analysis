@@ -110,7 +110,6 @@ class YtBtcMultiExpiry(OptionStrategy):
     # No `credit / width`, probability or edge check: all are priced at one expiry and this structure has two.
     required_checks = ("liquidity", "risk")
     edge_gated = False
-    default_on = False  # a new rule with no record yet: switch it on from the Strategies page
     Params = MultiExpiryParams
 
     def _expiries(self, quotes: list[OptionQuote], now: float) -> Expiries | None:

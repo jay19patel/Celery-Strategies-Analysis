@@ -63,7 +63,7 @@ def test_a_strategys_params_are_validated_by_the_strategy_and_only_changes_are_k
     with pytest.raises(SettingsError, match="short_delta"):
         apply_changes(Settings(), {"strategies": {"iron_condor": {"params": {"short_delta": 2}}}})
     with pytest.raises(SettingsError, match="expiry_min_hours"):
-        apply_changes(Settings(), {"strategies": {"iron_condor": {"params": {"expiry_min_hours": 80}}}})
+        apply_changes(Settings(), {"strategies": {"iron_condor": {"params": {"expiry_min_hours": 200}}}})
     with pytest.raises(SettingsError, match="no strategy"):
         apply_changes(Settings(), {"strategies": {"no_such_strategy": {"enabled": True}}})
 

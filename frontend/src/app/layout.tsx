@@ -1,20 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 
 import { Providers } from "@/app/providers";
 import "./globals.css";
 
-const sans = Geist({ subsets: ["latin"], variable: "--font-geist" });
+const sans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta" });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fafaf9" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0b0c" },
-  ],
+  themeColor: "#0e1017",
 };
 
 export const metadata: Metadata = {

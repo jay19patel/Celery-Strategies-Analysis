@@ -195,6 +195,7 @@ cd backend && ../.venv/bin/python -m app.backtest.perp trend_4h_short --underlyi
 cd backend && ../.venv/bin/python -m app.backtest.perp breakout_4h_long --grid '{"channel": [40, 55, 70]}' --trials 25   # robustness + deflated Sharpe
 cd backend && ../.venv/bin/python -m app.backtest.options --underlying BTC
 cd backend && ../.venv/bin/python -m app.discovery.run --data-dir "<dir of BTCUSDT_4h_*.csv>"   # search, gate and stage the perp strategies; writes data/discovery/latest.json   # option strategies replayed on data/chains
+cd backend && ../.venv/bin/python -m app.review --days 7   # closed trades by strategy and exit, option cycles by what stopped them (docs/review/07_performance_plan.md)
 ```
 
 Tests run the engine's parts over a real captured option chain (`tests/fixtures/btc_chain.json`)

@@ -28,7 +28,6 @@ from typing import Any
 
 from app.config import get_config
 from app.core.db import init_db
-from app.errors import Refused
 from app.market import recorder
 from app.market.feed import MarketFeed, PerpQuote
 from app.market.options import PERPETUALS, OptionQuote
@@ -38,7 +37,7 @@ from app.settings import Settings
 from app.strategies import registry
 from app.strategies.base import OptionStrategy
 from app.trading import edge
-from app.trading.autotrader import MIN_EDGE, MIN_SCORE, _edge
+from app.trading.autotrader import MIN_EDGE, _edge, best_plan
 from app.trading.desk import Desk
 
 STEP = 900  # the auto-trader's cycle
@@ -159,18 +158,10 @@ async def replay(
         for name, plugin in plugins.items():
             if name in held or plugin.adjusts:  # a replay holds its legs as entered: it cannot say what a rolled one would have made
                 continue
-            expiry = plugin.expiry(ctx)
-            if expiry is None or plugin.score(ctx.regime(expiry))[0] < MIN_SCORE:
+            best = await best_plan(desk, name, settings.config(name).params, ctx)
+            if best["status"] != "candidate":
                 continue
-            try:
-                plan = plugin.build(ctx, expiry)
-            except Refused:
-                continue
-            if plan is None:
-                continue
-            a = await desk.assess(plan, 1)
-            if any(c["required"] and not c["ok"] for c in a["checks"]):
-                continue
+            plan, a = best["plan"], best["assessment"]
             held[name] = Held(
                 strategy=name, opened=ts, expiry=plan.expiry - feed.offset, worst=unit_risk(a),
                 fees=a["analysis"]["round_trip_fees"], settle=a["analysis"]["net_premium"] > 0 and a["analysis"]["max_loss"] is not None,

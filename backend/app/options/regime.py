@@ -24,10 +24,27 @@ from app.market.indicators import ema, fold, parkinson_vol, realised_vol, rsi
 
 BAR_HOURS = 0.25  # the stored series is 15m
 YEAR_HOURS = 365 * 24
+# A seller's premium is measured against the HAR forecast of the next day's realised volatility, 10% up. Over a year of
+# daily samples (BTC, ETH) the forecast had the least error and no median bias; the highest reading, the old reference,
+# was 1.19x too high. On the recorded chains of 5-15 Dec (2241 cycles), IV above the highest reading was right (above
+# what then came) 33-38% of the time; IV above the forecast x 1.10 was right 92% (BTC), 84% (ETH), 72% (XAUT).
+# A buyer's discount stays measured against the lowest reading, and the forecast 10% down only when that is lower still:
+# on the same cycles no buyer threshold was right more than a third of the time, so a buyer is never let in more easily.
+RV_MARGIN = 0.10
 
 
 def _clamp(x: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
+
+
+def references(known: list[float], forecast: float | None) -> tuple[float | None, float | None]:
+    """The volatility a seller's premium is measured against (the forecast `RV_MARGIN` up), and a buyer's discount (the
+    lowest reading, or the forecast `RV_MARGIN` down when lower). With no forecast yet, the highest and the lowest reading."""
+    if not known:
+        return None, None
+    if forecast:
+        return forecast * (1 + RV_MARGIN), min(min(known), forecast * (1 - RV_MARGIN))
+    return max(known), min(known)
 
 
 def measure(bars: list[dict[str, Any]], spot: float, summary: dict[str, Any], forecast: float | None = None) -> dict[str, Any]:
@@ -38,11 +55,7 @@ def measure(bars: list[dict[str, Any]], spot: float, summary: dict[str, Any], fo
     rv_7d = realised_vol(closes[-673:], BAR_HOURS) if len(closes) >= 200 else None
     rv_range_24h = parkinson_vol(bars[-96:], BAR_HOURS) if len(bars) >= 96 else None
     known = [v for v in (rv_24h, rv_7d, rv_range_24h, forecast) if v]
-    # Each side is judged on the reading least kind to it: a seller's premium against the highest,
-    # so one quiet day's close-to-close cannot make thin premium look rich; a buyer's discount
-    # against the lowest, so one wild day cannot make an expensive straddle look cheap.
-    rv_ref = max(known) if known else None
-    rv_floor = min(known) if known else None
+    rv_ref, rv_floor = references(known, forecast)
     iv = summary.get("atm_iv")
 
     change_24h = closes[-1] / closes[-97] - 1 if len(closes) >= 97 and closes[-97] else None

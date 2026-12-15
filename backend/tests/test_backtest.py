@@ -81,11 +81,28 @@ def test_the_summary_folds_and_monte_carlo() -> None:
 
 
 def test_the_backtest_trails_the_stop_as_the_live_guard_does() -> None:
-    """Up 1.5R, then back: live, the stop has trailed to +0.5R and books a gain. A backtest without
+    """Up 1.5R, then back: live, the stop has trailed to +0.75R (half the best gain) and books a gain. A backtest without
     the trail books the full 1R loss, so it was testing a different strategy from the one trading."""
     data = bars((100, 100, 100, 100), (100, 100.2, 99.9, 100.1), (100.1, 101.5, 100.0, 101.4), (101.4, 101.4, 98.0, 98.5))
     [t] = run(LongOnce(), data)
-    assert t.reason == "trailing stop" and t.exit == pytest.approx(100.5) and t.pnl_pct > 0
+    assert t.reason == "trailing stop" and t.exit == pytest.approx(100.75) and t.pnl_pct > 0
+
+
+def test_a_trailed_stop_keeps_half_the_best_gain_then_follows_one_r_behind() -> None:
+    from app.backtest.perp import trailed
+
+    assert trailed(1, 100, 1, 99, 101.2) == pytest.approx(100.6)  # +1.2R: half kept, more than 1R behind (+0.2R)
+    assert trailed(1, 100, 1, 99, 104) == pytest.approx(103)  # +4R: 1R behind keeps more (75%)
+    assert trailed(-1, 100, 1, 101, 98.8) == pytest.approx(99.4)  # a short, mirrored
+    assert trailed(1, 100, 1, 99, 100.9) == 99  # under 1R: the strategy's stop stands
+
+
+def test_a_trailed_stop_counts_its_gain_from_a_break_even_that_clears_the_stops_own_slippage() -> None:
+    """Up 1.05R, then back to the entry: the stop fills 0.2% past its trigger. The break-even it keeps half the gain
+    beyond is entry + slippage (the 12-14/15 live trail exits booked -0.03R each when it was the entry plus fees alone)."""
+    data = bars((100, 100, 100, 100), (100, 101.05, 100, 101), (101, 101, 99.9, 100))
+    [t] = simulate(LongOnce(), data, "BTCUSD", "BTC", 0.0, stop_slippage_pct=0.2)
+    assert t.reason == "trailing stop" and t.exit == pytest.approx((100.2 + 0.5 * (101.05 - 100.2)) * 0.998) and t.pnl_pct > 0
 
 
 def test_a_stop_fills_past_its_trigger() -> None:

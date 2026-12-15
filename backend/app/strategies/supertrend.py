@@ -5,11 +5,11 @@ sides when a close crosses it. A flip on THIS bar is the signal — a trend that
 is not news. The EMA(50) has to agree (price above it for a long, below for a short): a flip against
 the slower trend is usually just a pause in it.
 
-Kept at the owner's request, OFF by default: on 2019-26 Binance 15m history (Master Backtester
+On at the owner's request, though on 2019-26 Binance 15m history (Master Backtester
 mtf_lab) this rule lost after costs, and on a year of stored bars it is -0.24R a trade on BTC (421
 trades) and -0.14R on ETH, every walk-forward fold negative; no stop or target setting made it
-positive. Its live +78 on 13 trades was not evidence. Switch it on from the Strategies page to watch
-it on paper; `trading/edge.py` cuts its size once its own record says it loses.
+positive. Its live +78 on 13 trades was not evidence. It trades on paper, and `trading/edge.py` cuts
+its size once its own record says it loses.
 
     STOP    the Supertrend line itself — where the band would flip back and the trend is over.
     TARGET  reward_r times that risk.
@@ -40,7 +40,6 @@ class SupertrendTrend(Strategy):
     target_rule = "reward_r x the stop distance"
     interval = "15m"
     lookback = 200
-    default_on = False  # every backtested variant loses: see the docstring
     Params = SupertrendParams
 
     def decide(self, ctx: Context) -> Decision:

@@ -7,7 +7,7 @@ runner trades, bar by bar, with nothing from the future.
              both is a stop (the order inside a bar is unknown, so the worse one is assumed); a bar
              that opens past the stop fills at its open. Or the open after `max_hold_hours`.
     TRAIL    the live trailing stop (`trading.service.TRAIL_*`): from 1R in profit the stop is at
-             least break-even after costs and follows the best price 1R behind, in 0.25R steps. Moved only at a
+             least break-even after costs and the stop's own slippage, keeps half the best gain past it, and follows the best price 1R behind, in 0.25R steps. Moved only at a
              bar's close, from that bar's extreme — the guard moves it every five seconds, so this is
              the slower, more conservative version of the same rule.
     COSTS    `cost_pct` per round trip (fees both ways and the spread), `stop_slippage_pct` on every
@@ -42,7 +42,7 @@ from typing import Any
 from app.market import resample
 from app.market.options import PERPETUALS
 from app.strategies.base import Context, Strategy
-from app.trading.service import TRAIL_DISTANCE_R, TRAIL_START_R, TRAIL_STEP_R
+from app.trading.service import TRAIL_DISTANCE_R, TRAIL_LOCK, TRAIL_START_R, TRAIL_STEP_R
 
 FUNDING_HOURS = 8.0
 EULER = 0.5772156649
@@ -69,7 +69,8 @@ def trailed(side: int, entry: float, risk: float, stop: float, best: float, cost
     if risk <= 0 or (best - entry) * side < TRAIL_START_R * risk:
         return stop
     even = entry * (1 + side * cost_pct / 100)  # break-even after the round trip
-    wanted = max(best - TRAIL_DISTANCE_R * risk, even) if side > 0 else min(best + TRAIL_DISTANCE_R * risk, even)
+    locked = even + TRAIL_LOCK * (best - even)
+    wanted = max(best - TRAIL_DISTANCE_R * risk, even, locked) if side > 0 else min(best + TRAIL_DISTANCE_R * risk, even, locked)
     return wanted if (wanted - stop) * side >= TRAIL_STEP_R * risk else stop
 
 
@@ -110,7 +111,7 @@ def simulate(
                 break
             best = max(best, bar["high"]) if side > 0 else min(best, bar["low"])
             if strategy.trails:
-                stop = trailed(side, entry, risk, stop, best, cost_pct)
+                stop = trailed(side, entry, risk, stop, best, cost_pct + stop_slippage_pct)  # live: the break-even clears the stop's slippage
             j += 1
         if exit_price is None:
             if last + 1 >= len(bars):

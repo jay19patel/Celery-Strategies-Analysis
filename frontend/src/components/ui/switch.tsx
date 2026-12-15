@@ -12,7 +12,7 @@ function Switch({ className, ...props }: React.ComponentProps<typeof SwitchPrimi
       data-slot="switch"
       className={cn(
         "peer inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full p-0.5 outline-none transition-colors duration-200",
-        "data-[state=checked]:bg-[#34c759] data-[state=unchecked]:bg-slate-200 dark:data-[state=checked]:bg-[#30d158] focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40",
+        "data-[state=checked]:bg-profit data-[state=unchecked]:bg-slate-200 focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40",
         className,
       )}
       {...props}

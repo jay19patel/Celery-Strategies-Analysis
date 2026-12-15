@@ -1,6 +1,6 @@
 """Two sample trades, with their 5-minute tracks, so the Performance page and a position's detail can
-be seen with something in them: a winner that dipped first and then ran, and a loser that was well
-in profit before it reversed.
+be seen with something in them: a winner that dipped first and then ran, its stop trailed into profit
+on the way, and a loser that reversed just short of where trailing starts.
 
     python -m app.demo            # add them (replaces an earlier set)
     python -m app.demo --clear    # remove them
@@ -26,6 +26,7 @@ from app.core.db import init_db, session
 from app.core.models import Leg, Structure, TradeCandle
 from app.settings import Settings
 from app.trading import track
+from app.trading.service import TRAIL_DISTANCE_R, TRAIL_LOCK, TRAIL_SLIPPAGE, TRAIL_START_R
 
 DAY = 86_400
 STEP = 10  # seconds between the reads folded into a track: the guard reads every 5
@@ -83,8 +84,16 @@ def _trade(i: int, spec: Spec, rng: random.Random, s: Settings, now: float) -> t
         price = entry if k == 0 else exit_ if last else entry + side * r_at(k * STEP / 60) * dist  # the fill in, the level out
         value = pnl if last else side * (price - entry) * units - entry_fee * 2
         peak_price = max(peak_price, price) if side > 0 else min(peak_price, price)
+        if not last:
+            held_peak = peak_price  # the best the guard saw while it was open: the trail follows this
         t = int(at // track.BUCKET * track.BUCKET)
         candles[t] = track.apply(candles.get(t), sid, closed if last else at, price, value)
+
+    trailed = stop  # the guard's trail (TradingService.trail), from the best price before the exit
+    if side * (held_peak - entry) >= TRAIL_START_R * dist:
+        even = entry * (1 + side * (2 * FEE + TRAIL_SLIPPAGE))
+        wanted = (held_peak - side * TRAIL_DISTANCE_R * dist, even, even + TRAIL_LOCK * (held_peak - even))
+        trailed = max(wanted) if side > 0 else min(wanted)
 
     st = Structure(
         id=sid, broker="paper", underlying=spec.underlying, strategy=spec.name, source="auto", status="closed", expiry=opened + DAY,
@@ -93,7 +102,7 @@ def _trade(i: int, spec: Spec, rng: random.Random, s: Settings, now: float) -> t
         max_profit=round(2 * dist * units - entry_fee - exit_fee, 6), margin=round(entry * units / s.paper_leverage, 6),
         take_profit_pct=50.0, stop_loss_pct=100.0, opened_at=opened, closed_at=closed, request_id=sid,
         close_reason="target reached" if spec.exit == "target" else "stop loss: the mark crossed the stop",
-        stop_price=round(stop, 2), initial_stop=round(stop, 2), target_price=round(target, 2), peak_price=round(peak_price, 2), reason=spec.reason,
+        stop_price=round(trailed, 2), initial_stop=round(stop, 2), target_price=round(target, 2), peak_price=round(peak_price, 2), reason=spec.reason,
     )
     leg = Leg(
         structure_id=sid, idx=0, symbol=f"{spec.underlying}USD", kind="perp", strike=0, side="buy" if side > 0 else "sell", size=qty,

@@ -69,9 +69,17 @@ SETTLE_LIVE_SECONDS = 300  # settled within this of expiry, the live index is th
 # A perpetual's book is deep: an entry at most 0.2% through the touch, a close at most 1%.
 PERP_ENTRY_SLACK = 0.002
 # The trailing stop, in units of the trade's own risk R (entry to the strategy's stop): from 1R in
-# profit the stop is at least break-even, and it follows the best mark 1R behind it, in steps of
+# profit the stop is at least break-even and keeps at least `TRAIL_LOCK` of the best gain past break-even, and it
+# follows the best mark 1R behind it (which keeps more once the gain passes 2R), in steps of
 # 0.25R so an exchange-held stop is not re-placed on every tick. It only ever tightens.
 TRAIL_START_R, TRAIL_DISTANCE_R, TRAIL_STEP_R = 1.0, 1.0, 0.25
+# A stop fills past its trigger (the touch, then the 3 s between checks): 9 of 11 "break-even" trailed exits on
+# 12-14/15 booked -0.03R, the fees were covered but not this. The break-even clears it too (the backtest charges the same).
+TRAIL_SLIPPAGE = 0.0005
+# The owner's rule: a trade that has shown a profit never gives back more than half of it. Backtested on 6 months of
+# 5m/15m BTC and ETH it raised the win rate (28% -> 42%, 39% -> 50%) at about -0.02R a trade, fewer runs to the target:
+# within the noise. 0.6 and 0.7 cost more.
+TRAIL_LOCK = 0.5
 PERP_CLOSE_SLACK = 0.01
 MARGIN_TARGET_MAX_RISK_PCT = 2.0  # with a margin target, the most one stop may cost, % of equity: a wide stop buys a smaller position
 VOL_BARS = 366 * 96  # a year of 15m bars, the stored series' whole depth
@@ -332,7 +340,8 @@ class TradingService:
 
     def _exits(self, st: Structure, legs: list[Leg], held: bool) -> dict[str, Any]:
         """The exits as prices and percentages, for the page: a perpetual's stop and target as % from
-        entry and how far the stop has trailed; a single option's premium at its take profit and stop."""
+        entry and, for a strategy that trails, how far the stop has trailed and where trailing starts;
+        a single option's premium at its take profit and stop."""
         entry = legs[0].entry_price if legs else None
         if not entry:
             return {}
@@ -342,15 +351,16 @@ class TradingService:
             initial = st.initial_stop or st.stop_price
             risk = abs(entry - initial) if initial else 0.0
             moved = 0.0 if initial is None or st.stop_price is None else (st.stop_price - initial) * (1 if long else -1)
-            return {
-                "stop_pct": pct(st.stop_price), "target_pct": pct(st.target_price), "initial_stop_pct": pct(initial),
-                "trail": {
+            exits: dict[str, Any] = {"stop_pct": pct(st.stop_price), "target_pct": pct(st.target_price), "initial_stop_pct": pct(initial)}
+            if getattr(registry.get(st.strategy), "trails", True):
+                exits["trail"] = {
                     "active": moved > 0, "initial_stop": initial, "moved": round(moved, 6),
                     "moved_r": round(moved / risk, 2) if risk else None, "best": st.peak_price,
                     "best_pct": pct(st.peak_price), "locked_in_pct": pct(st.stop_price) if moved > 0 else None,
-                    "rule": f"from +{TRAIL_START_R:g}R the stop is at least break-even after fees and follows the best price {TRAIL_DISTANCE_R:g}R behind",
-                },
-            }
+                    "start": round(entry + (1 if long else -1) * TRAIL_START_R * risk, 2) if risk else None,
+                    "rule": f"from +{TRAIL_START_R:g}R the stop is at least break-even after fees, keeps {TRAIL_LOCK:.0%} of the best gain and follows the best price {TRAIL_DISTANCE_R:g}R behind",
+                }
+            return exits
         if held or len(legs) != 1:
             return {}
         # One option: where its premium has to go for the take profit or the stop to fire (before fees).
@@ -753,8 +763,9 @@ class TradingService:
             self._save(st)
         if (peak - entry if long else entry - peak) < TRAIL_START_R * risk:
             return
-        even = entry * (1 + (1 if long else -1) * 2 * self.desk.cached_fee(leg.symbol).taker)  # break-even after fees both ways
-        wanted = max(peak - TRAIL_DISTANCE_R * risk, even) if long else min(peak + TRAIL_DISTANCE_R * risk, even)
+        even = entry * (1 + (1 if long else -1) * (2 * self.desk.cached_fee(leg.symbol).taker + TRAIL_SLIPPAGE))  # break-even after fees both ways and the stop's own slippage
+        locked = even + TRAIL_LOCK * (peak - even)
+        wanted = max(peak - TRAIL_DISTANCE_R * risk, even, locked) if long else min(peak + TRAIL_DISTANCE_R * risk, even, locked)
         if (wanted - st.stop_price if long else st.stop_price - wanted) < TRAIL_STEP_R * risk:
             return
         async with self.lock:

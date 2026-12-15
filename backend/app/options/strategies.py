@@ -19,6 +19,8 @@ from app.options.pricing import LegSpec
 # The checks in `assess` that a premium seller must pass. A strategy says which bind for it
 # (`OptionStrategy.required_checks`); a hand-built structure is gated as a seller.
 SELLER_CHECKS = ("liquidity", "credit / width", "probability of profit", "edge at realised vol")
+# A buyer's: the premium is the whole risk, so there is no credit to judge and the edge scan is what decides.
+BUYER_CHECKS = ("liquidity", "edge at realised vol", "risk")
 
 Picked = list[tuple[OptionQuote | None, str]]
 

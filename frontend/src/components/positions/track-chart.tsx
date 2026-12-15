@@ -107,13 +107,16 @@ export function TrackChart({ s }: { s: Structure }) {
 
     for (const line of c.lines) c.candles.removePriceLine(line);
     // Entry, and a perpetual's stop and target, over the candles; the scale takes them in so none sits off screen.
-    const levels: [number | null, string, string][] = [
-      [s.entry_spot, "entry", theme.entry],
-      [s.stop_price, "stop", theme.loss],
-      [s.target_price, "target", theme.profit],
+    // A trailing stop adds, dotted, where it started (once trailed) or where trailing starts (until then).
+    const trail = s.trail;
+    const levels: [number | null, string, string, LineStyle][] = [
+      [s.entry_spot, "entry", theme.entry, LineStyle.Dashed],
+      [s.stop_price, trail?.active ? "trail stop" : "stop", theme.loss, LineStyle.Dashed],
+      [s.target_price, "target", theme.profit, LineStyle.Dashed],
+      trail?.active ? [trail.initial_stop, "initial stop", theme.crosshair, LineStyle.Dotted] : [trail?.start ?? null, "trail from", theme.crosshair, LineStyle.Dotted],
     ];
-    c.lines = levels.flatMap(([price, title, color]) =>
-      price == null ? [] : [c.candles.createPriceLine({ price, title, color, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true })],
+    c.lines = levels.flatMap(([price, title, color, lineStyle]) =>
+      price == null ? [] : [c.candles.createPriceLine({ price, title, color, lineStyle, lineWidth: 1, axisLabelVisible: true })],
     );
     c.candles.applyOptions({ autoscaleInfoProvider: reach(levels.flatMap(([v]) => (v == null ? [] : [v]))) });
 

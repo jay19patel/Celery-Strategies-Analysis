@@ -283,6 +283,9 @@ def test_a_trades_track_is_served_with_its_candles_and_a_missing_trade_is_a_404(
     assert body["interval"] == 300 and body["candles"] and body["stats"]["peak"]["pnl"] > body["stats"]["low"]["pnl"]
     assert set(body["candles"][0]) == {"t", "open", "high", "low", "close", "pnl", "pnl_high", "pnl_low"}
     assert client.get("/api/trading/structures/nope/track").status_code == 404
+    winner, loser = (client.get(f"/api/trading/structures/demo-{i}").json() for i in (1, 0))
+    assert winner["trail"]["active"] and winner["entry_spot"] < winner["stop_price"] < winner["trail"]["best"]  # trailed into profit
+    assert not loser["trail"]["active"] and loser["trail"]["start"]  # turned back before trailing started
 
 
 def test_the_discovery_log_is_read_from_the_last_run(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

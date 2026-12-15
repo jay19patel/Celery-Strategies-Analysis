@@ -14,6 +14,7 @@ from app.backtest.options import replay, report
 from app.options.pricing import LegSpec, payoff
 from app.settings import Settings, StrategyConfig
 from app.strategies import registry
+from app.trading import autotrader
 from tests.conftest import load_quotes
 
 T0 = 1_790_000_000.0
@@ -36,7 +37,7 @@ def snapshot(ts: float, spot: float | None = None) -> list[dict[str, Any]]:
 
 
 async def test_a_structure_its_own_checks_pass_is_settled_on_the_recorded_index(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(replay_mod, "MIN_SCORE", 0)  # one quiet afternoon would never clear the regime bar
+    monkeypatch.setattr(autotrader, "MIN_SCORE", 0)  # one quiet afternoon would never clear the regime bar
     names = [n for n in registry.names("options") if registry.option(n).default_on]  # type: ignore[union-attr]
     gate = {"min_credit_width_pct": 0, "min_pop_pct": 0}
     s = Settings(max_spread_pct=100, strategies={

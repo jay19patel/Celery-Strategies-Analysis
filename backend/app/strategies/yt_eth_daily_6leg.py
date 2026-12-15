@@ -106,7 +106,6 @@ class YtEthDaily6Leg(OptionStrategy):
     label = "YT ETH Daily 6-Leg"
     view, premium, risk = "neutral", "credit", "undefined"
     summary = "Long ATM straddle with two short strangles at +/-10 and +/-20, entered 45 minutes before the daily expiry and held to settlement."
-    default_on = False  # a new rule with no record yet: switch it on from the Strategies page
     once_per_expiry = True  # one entry in the last-45-minute window, however the first ends
     Params = DailySixLegParams
 

@@ -210,7 +210,6 @@ class YtBtcMonthlyPutRatio(OptionStrategy):
     # Priced at one expiry the usual seller checks (probability, credit/width, edge) mean nothing here: the hedge lives a month longer.
     required_checks = ("liquidity", "risk")
     edge_gated = False
-    default_on = False  # a high-risk structure with no record: switch it on from the Strategies page
     once_per_expiry = True  # one entry per monthly cycle, however the first ends
     adjusts = True
     Params = PutRatioParams

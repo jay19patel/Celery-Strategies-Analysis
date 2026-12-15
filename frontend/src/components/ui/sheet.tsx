@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 
 const Sheet = SheetPrimitive.Root;
 const SheetTitle = SheetPrimitive.Title;
+const SheetClose = SheetPrimitive.Close;
 
 const SIDES = {
   left: "inset-y-0 left-0 h-full w-72 sm:w-80 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left",
@@ -33,4 +34,4 @@ function SheetContent({ className, children, side = "left", ...props }: React.Co
   );
 }
 
-export { Sheet, SheetContent, SheetTitle };
+export { Sheet, SheetClose, SheetContent, SheetTitle };

@@ -14,6 +14,7 @@ from app.settings import StrategyConfig
 from app.strategies.base import Context, Decision, Strategy
 from app.trading.guard import Guard
 from app.trading.runner import StrategyRunner
+from app.trading.service import TRAIL_LOCK, TRAIL_SLIPPAGE
 
 PRICE = 80_000.0
 
@@ -384,9 +385,12 @@ async def test_the_stop_trails_from_one_r_never_loosens_and_locks_the_gain_in(pe
     perp.feed.set_perp(entry + 0.8 * risk, bid=entry + 0.8 * risk - 0.5, ask=entry + 0.8 * risk + 0.5)
     await guard.check_structures()
     assert stop() == 79_500  # under 1R in profit: the strategy's stop stands
+    waiting = perp.trading.structure(view["id"])["trail"]
+    assert not waiting["active"] and waiting["start"] == pytest.approx(entry + risk, abs=0.01)  # the page shows where it starts
     perp.feed.set_perp(entry + 1.2 * risk, bid=entry + 1.2 * risk - 0.5, ask=entry + 1.2 * risk + 0.5)
     await guard.check_structures()
-    assert stop() == max(entry + 1.2 * risk - risk, entry)  # at least break-even
+    even = entry * (1 + 2 * perp.trading.desk.cached_fee("BTCUSD").taker + TRAIL_SLIPPAGE)
+    assert stop() == pytest.approx(even + TRAIL_LOCK * (entry + 1.2 * risk - even))  # half the best gain kept, not 1R behind (+0.2R)
     perp.feed.set_perp(entry + 2.5 * risk, bid=entry + 2.5 * risk - 0.5, ask=entry + 2.5 * risk + 0.5)
     await guard.check_structures()
     assert stop() == pytest.approx(entry + 1.5 * risk)  # 1R behind the best mark
@@ -409,12 +413,12 @@ async def test_the_trailed_break_even_covers_the_fees(perp: Any) -> None:
     view = await perp.trading.open_directional("paper", "BTC", "buy", 5, 79_900, 82_000, "flow_breakout", "auto", "req-trail-fee", "")
     entry = view["legs"][0]["entry_price"]
     risk = entry - 79_900
-    even = entry * (1 + 2 * perp.trading.desk.cached_fee("BTCUSD").taker)
+    even = entry * (1 + 2 * perp.trading.desk.cached_fee("BTCUSD").taker + TRAIL_SLIPPAGE)
     assert entry + 0.05 * risk < even  # a stop at 1R behind a 1.05R peak would sit under the fees
     peak = entry + 1.05 * risk
     perp.feed.set_perp(peak, bid=peak - 0.5, ask=peak + 0.5)
     await guard.check_structures()
-    assert perp.trading.structure(view["id"])["stop_price"] == pytest.approx(even)
+    assert perp.trading.structure(view["id"])["stop_price"] == pytest.approx(even + TRAIL_LOCK * (peak - even))  # break-even, plus half of what is past it
 
 
 async def test_a_strategy_that_holds_its_own_stop_is_never_trailed(perp: Any) -> None:
@@ -423,7 +427,8 @@ async def test_a_strategy_that_holds_its_own_stop_is_never_trailed(perp: Any) ->
     peak = view["legs"][0]["entry_price"] + 3_000  # +6R
     perp.feed.set_perp(peak, bid=peak - 0.5, ask=peak + 0.5)
     await guard.check_structures()
-    assert perp.trading.structure(view["id"])["stop_price"] == 79_500
+    shown = perp.trading.structure(view["id"])
+    assert shown["stop_price"] == 79_500 and "trail" not in shown  # the page shows no trailing for it
 
 
 async def test_a_trailed_exchange_stop_is_placed_before_the_old_one_is_cancelled(perp: Any, exchange: Exchange) -> None:

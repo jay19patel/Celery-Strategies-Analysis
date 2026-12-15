@@ -118,7 +118,7 @@ class Strategy(ABC):
     interval: ClassVar[str]
     lookback: ClassVar[int]  # closed bars of `interval` handed over
     default_on: ClassVar[bool] = True  # on from the start (paper only: Delta needs its own `live` switch); a strategy that should wait sets False
-    # The guard's trailing stop (from +1R, 1R behind). A trend that is held for days gives back more
+    # The guard's trailing stop (from +1R: half the best gain kept, and 1R behind). A trend that is held for days gives back more
     # to that trail than it saves: off for those, and their stop stays where the strategy set it.
     trails: ClassVar[bool] = True
     Params: ClassVar[type[Params]] = Params
@@ -175,7 +175,7 @@ class OptionParams(Params):
     """What every scored option structure shares: which expiry, and the gate a seller passes."""
 
     expiry_min_hours: float = Field(12.0, ge=1, le=720, description="Nearest expiry at least this far away")
-    expiry_max_hours: float = Field(60.0, ge=2, le=2000, description="...and at most this far")
+    expiry_max_hours: float = Field(168.0, ge=2, le=2000, description="...and at most this far")
     min_pop_pct: float = Field(55.0, ge=0, le=95, description="Probability of profit at expiry, from the ATM IV")
     # At 0.18 delta and 2% wings a FAIR credit is about 6-10% of the width; whether it pays is what
     # "edge at realised vol" measures. This keeps the scraps out.
@@ -203,6 +203,11 @@ class OptionStrategy(ABC):
     # Whether the auto-trader also wants the structure's expected value at realised volatility to clear
     # `MIN_EDGE`. That value is priced at one expiry: a structure whose legs expire on different days has none.
     edge_gated: ClassVar[bool] = True
+    # The strike distance it may take, (param, values). With one, the auto-trader builds it on every expiry in its window and
+    # at each value (`autotrader.best_plan`) and keeps, of those passing every check, the most expected per unit risked per
+    # day held. Replayed on 5-15 Dec, the edge the desk computes ranked what the trades then made; a fixed 0.18 delta on the
+    # nearest expiry found 1 trade there, the search 12, all winners (docs/review/07_performance_plan.md).
+    search: ClassVar[tuple[str, tuple[float, ...]] | None] = None
     # Trade it once per expiry: no new entry on an expiry it has already opened a structure on, whatever became of
     # that one. Kept in the database, so a restart or a repeated tick can never enter it twice.
     once_per_expiry: ClassVar[bool] = False
@@ -222,6 +227,13 @@ class OptionStrategy(ABC):
     @property
     def min_credit_width_pct(self) -> float:
         return float(getattr(self.p, "min_credit_width_pct", 5.0))
+
+    def expiries(self, ctx: OptionContext) -> list[float]:
+        """Every expiry it may trade now: each one inside its window when it searches, else its one `expiry`."""
+        if not self.search:
+            return [] if (e := self.expiry(ctx)) is None else [e]
+        lo, hi = ctx.now + self.p.expiry_min_hours * 3600, ctx.now + self.p.expiry_max_hours * 3600
+        return sorted({q.expiry for q in ctx.quotes if lo <= q.expiry <= hi})
 
     def expiry(self, ctx: OptionContext) -> float | None:
         """The expiry it trades: the nearest inside its window."""

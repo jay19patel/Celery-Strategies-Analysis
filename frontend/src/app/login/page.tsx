@@ -34,7 +34,7 @@ function LoginForm() {
   return (
     <form onSubmit={submit} className="w-full max-w-sm space-y-5 rounded-2xl border bg-card p-7">
       <div className="flex items-center gap-3">
-        <div className="grid size-10 place-items-center rounded-xl bg-primary text-white">
+        <div className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground">
           <CandlestickChart className="size-5" />
         </div>
         <div>
@@ -69,7 +69,7 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <main className="grid min-h-screen place-items-center bg-background p-4">
+    <main className="grid min-h-screen place-items-center p-4">
       <Suspense>
         <LoginForm />
       </Suspense>

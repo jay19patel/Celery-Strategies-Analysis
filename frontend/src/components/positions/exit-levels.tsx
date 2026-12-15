@@ -33,28 +33,40 @@ function Level({ title, tone, value, lines, hit }: { title: string; tone: "loss"
 }
 
 /** Stop, entry and target on one line, with where the trade is (or ended): the red part is the way to the stop,
- *  the green the way to the target. Values are prices for a perpetual and P&L for an option structure. */
-function Ladder({ stop, entry, target, now, nowLabel, best, fmt }: {
-  stop: number | null; entry: number; target: number | null; now: number | null; nowLabel: string; best?: number | null; fmt: (v: number) => string;
+ *  the green the way to the target. Values are prices for a perpetual and P&L for an option structure.
+ *  `faint` levels are drawn dimmed: where a trailed stop started, or where trailing starts. */
+function Ladder({ stop, stopName = "stop", entry, target, now, nowLabel, best, faint = [], fmt }: {
+  stop: number | null; stopName?: string; entry: number; target: number | null; now: number | null; nowLabel: string; best?: number | null;
+  faint?: [string, number][]; fmt: (v: number) => string;
 }) {
-  const all = [entry, ...(stop == null ? [] : [stop]), ...(target == null ? [] : [target]), ...(now == null ? [] : [now]), ...(best == null ? [] : [best])];
+  const all = [entry, ...(stop == null ? [] : [stop]), ...(target == null ? [] : [target]), ...(now == null ? [] : [now]), ...(best == null ? [] : [best]), ...faint.map(([, v]) => v)];
   const lo = Math.min(...all), hi = Math.max(...all);
   const pad = (hi - lo) * 0.1 || 1;
   const width = hi - lo + 2 * pad;
-  const at = (v: number) => `${(100 * (v - (lo - pad))) / width}%`;
+  const pos = (v: number) => (100 * (v - (lo - pad))) / width;
+  const at = (v: number) => `${pos(v)}%`;
   const between = (a: number, b: number) => ({ left: at(Math.min(a, b)), width: `${(100 * Math.abs(b - a)) / width}%` });
-  const marks: [string, number, string][] = [["entry", entry, "text-foreground"]];
-  if (stop != null) marks.unshift(["stop", stop, "text-loss"]);
+  const marks: [string, number, string][] = [["entry", entry, "text-foreground"], ...faint.map(([name, v]): [string, number, string] => [name, v, "text-muted-foreground"])];
+  if (stop != null) marks.push([stopName, stop, "text-loss"]);
   if (target != null) marks.push(["target", target, "text-profit"]);
+  // A label too close to its left neighbour drops to a second row, so the two never print over each other.
+  const row = new Map<string, number>();
+  const last = [-Infinity, -Infinity];
+  for (const [name, v] of [...marks].sort((a, b) => a[1] - b[1])) {
+    const r = pos(v) - last[0] < 18 ? 1 : 0;
+    row.set(name, r);
+    last[r] = pos(v);
+  }
+  const twoRows = [...row.values()].includes(1);
   return (
-    <div className="px-3 pb-10 pt-9" role="img" aria-label={`${marks.map(([name, v]) => `${name} ${fmt(v)}`).join(", ")}${now == null ? "" : `, ${nowLabel} ${fmt(now)}`}`}>
+    <div className={cn("px-3 pt-9", twoRows ? "pb-19" : "pb-10")} role="img" aria-label={`${marks.map(([name, v]) => `${name} ${fmt(v)}`).join(", ")}${now == null ? "" : `, ${nowLabel} ${fmt(now)}`}`}>
       <div className="relative h-2.5 rounded-full bg-secondary">
         {stop != null && <div className="absolute inset-y-0 rounded-full bg-loss/40" style={between(stop, entry)} />}
         {target != null && <div className="absolute inset-y-0 rounded-full bg-profit/40" style={between(entry, target)} />}
         {marks.map(([name, v, tone]) => (
           <div key={name} className={cn("absolute top-1/2 -translate-x-1/2 -translate-y-1/2", tone)} style={{ left: at(v) }}>
             <div className="h-5 w-0.5 rounded bg-current" />
-            <div className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap text-center text-[11px] leading-tight">
+            <div className={cn("absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap text-center text-[11px] leading-tight", row.get(name) ? "mt-9" : "mt-1")}>
               <div className="font-semibold uppercase tracking-wide">{name}</div>
               <div className="num">{fmt(v)}</div>
             </div>
@@ -86,16 +98,21 @@ function Perp({ s, open }: { s: Structure; open: boolean }) {
   const away = (level: number) => (open && now ? `${((100 * Math.abs(level - now)) / now).toFixed(2)}% from the mark now` : null);
   const trail = s.trail;
   if (entry == null || s.stop_price == null || s.target_price == null) return null;
+  // Trailed: where the stop started; not yet: where trailing starts. Absent for a strategy that holds its own stop.
+  const faint: [string, number][] = trail?.active
+    ? trail.initial_stop != null ? [["initial stop", trail.initial_stop]] : []
+    : trail?.start != null ? [["trail from", trail.start]] : [];
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
         <Level
-          title="Stop loss" tone="loss" hit={hit === "stop"} value={price(s.stop_price)}
+          title={trail?.active ? "Trailing stop" : "Stop loss"} tone="loss" hit={hit === "stop"} value={price(s.stop_price)}
           lines={[
             `${signedPct(s.stop_pct)} from entry`,
             away(s.stop_price),
             s.stop_loss_usd != null && `books about ${signed(s.stop_loss_usd)} if it is hit, fees included`,
             trail?.active && `trailed up from ${price(trail.initial_stop)}${trail.locked_in_pct != null ? ` · locks in ${signedPct(trail.locked_in_pct)}` : ""}`,
+            !trail?.active && trail?.start != null && `trails from ${price(trail.start)}, 1R in profit`,
           ].filter((x): x is string => !!x)}
         />
         <Level
@@ -107,7 +124,10 @@ function Perp({ s, open }: { s: Structure; open: boolean }) {
           ].filter((x): x is string => !!x)}
         />
       </div>
-      <Ladder stop={s.stop_price} entry={entry} target={s.target_price} now={now} nowLabel={open ? "mark now" : "exit"} best={s.trail?.best} fmt={price} />
+      <Ladder
+        stop={s.stop_price} stopName={trail?.active ? "trail stop" : "stop"} entry={entry} target={s.target_price} now={now}
+        nowLabel={open ? "mark now" : "exit"} best={trail?.best} faint={faint} fmt={price}
+      />
       <p className="text-[12.5px] text-muted-foreground">
         Stop and target are read on the perpetual&apos;s mark. {open ? `It also closes at the market by ${dateTime(s.expiry)} (${hours(s.hours_left)} left) if neither is reached.` : "Its time limit was " + dateTime(s.expiry) + "."}
       </p>

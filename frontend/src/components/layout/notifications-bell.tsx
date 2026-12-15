@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { Bell } from "lucide-react";
+import { Bell, X } from "lucide-react";
 import { useState } from "react";
 
 import { NotificationList, useMarkRead } from "@/components/notifications/list";
 import { Empty, Loading } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useApi } from "@/lib/live";
 import type { NotificationPage } from "@/lib/types";
 
@@ -30,15 +30,23 @@ export function NotificationsBell() {
         )}
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="right" aria-describedby={undefined}>
+        {/* Full width on a phone leaves no backdrop to tap, so the panel carries its own close button. */}
+        <SheetContent side="right" aria-describedby={undefined} className="pt-safe">
           <div className="flex items-center justify-between gap-2 border-b border-separator px-4 py-3">
             <div>
               <SheetTitle className="text-[18px] font-bold tracking-[-0.02em]">Notifications</SheetTitle>
               <div className="text-[12px] text-muted-foreground">{unread ? `${unread} unread` : "All caught up"}</div>
             </div>
-            <Button variant="secondary" size="xs" className="rounded-full" disabled={!unread} onClick={() => markRead()}>
-              Mark all read
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" size="xs" className="rounded-full" disabled={!unread} onClick={() => markRead()}>
+                Mark all read
+              </Button>
+              <SheetClose asChild>
+                <Button variant="outline" size="icon-sm" className="rounded-full" aria-label="Close notifications">
+                  <X />
+                </Button>
+              </SheetClose>
+            </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {!data ? (
