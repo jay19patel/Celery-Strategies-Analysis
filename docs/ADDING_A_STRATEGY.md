@@ -30,7 +30,9 @@ Then, in the new file:
 
 Subclass `OptionStrategy` (`app/strategies/base.py`). See `iron_condor.py` for the shape:
 
-- `view`, `premium` (`credit`/`debit`) and `risk` (`defined`/`undefined`) describe it.
+- `view`, `premium` (`credit`/`debit`) and `risk` (`defined`/`undefined`) describe it. A `bullish` or
+  `bearish` view shares one slot per way across BTC and ETH with every other one-way option structure.
+  A one-way score adds `regime.chasing` (and a debit `regime.directionless`): no bet after its move has run, or without one.
   `required_checks` names which assessment checks bind (default: a seller's four).
 - `Params` extends `OptionParams` (expiry window, minimum POP, credit/width), plus its own
   strike numbers. `_options.py` has the common ones.

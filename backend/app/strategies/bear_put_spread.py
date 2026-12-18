@@ -33,4 +33,6 @@ class BearPutSpread(OptionStrategy):
             *r.premium(regime["metrics"], False, 1.2),
             ("downtrend", -d * 40 if d < 0 else 0),
             ("uptrend against a bearish spread", -d * 45 if d > 0 else 0),
+            *r.directionless(d, -1),
+            *r.chasing(regime["metrics"], -1),
         ])

@@ -148,7 +148,8 @@ Enforced by tests (`backend/tests`). Breaking one should fail the build.
     every broker, manual included, until resumed; then every position is closed.
 18. **The portfolio caps automatic risk.** Per broker, automatic entries hold one position per
     underlying across every family on Delta (the exchange nets a symbol into one position) and one
-    per strategy and underlying on paper, which measures every strategy; on both, their worst cases
+    per strategy and underlying on paper, which measures every strategy, and on BTC and ETH together one
+    option structure betting each way (its strategy's `view`, `AutoTrader._room`); on both, their worst cases
     stay within `MAX_HEAT_PCT` (4%) of equity, and those pointing the same way across underlyings
     within `MAX_SAME_WAY_PCT` (3%): BTC and ETH are one bet. Paper perpetuals pay funding at each 8h
     settlement, as on the exchange.

@@ -49,6 +49,13 @@ MAX_CANDIDATES = 3
 # underlying: a spread risking 20 for an expected 0.2 is not worth holding it.
 MIN_EDGE = 0.02
 REGIME_KEYS = ("label", "direction", "direction_parts", "metrics", "notes", "gamma")
+ONE_BET = ("BTC", "ETH")  # they move as one: an option bet one way on either is a bet on both
+
+
+def _way(strategy: str) -> int:
+    """+1 for an option strategy that bets up, -1 down (its `view`), 0 for any other."""
+    plugin = registry.option(strategy)
+    return {"bullish": 1, "bearish": -1}.get(plugin.view, 0) if plugin else 0
 
 
 def lots_for_risk(equity: float, assessment: dict[str, Any], s: Settings) -> int:
@@ -147,14 +154,21 @@ class AutoTrader:
         """Why `broker` cannot take another automatic entry from `strategy` on `underlying`, or "" — checked
         before the strategy is built, so a full slot is a skip that is not written down. On paper the slot is
         the strategy's own; on Delta any position holds it. The heat cap needs the size, so it is the gate's
-        (`trading.risk.portfolio_refusal`)."""
+        (`trading.risk.portfolio_refusal`). On BTC and ETH, which move as one, the broker holds one option structure
+        betting each way (its strategy's `view`): on 15-18 Dec one 24h signal bought the same spread on both at once."""
+        pair = ONE_BET if underlying in ONE_BET else (underlying,)
         with session() as db:
             held = db.exec(select(Structure).where(
-                Structure.broker == broker, Structure.underlying == underlying, col(Structure.status).in_(HELD),
+                Structure.broker == broker, col(Structure.underlying).in_(pair), col(Structure.status).in_(HELD),
                 col(Structure.source).in_(AUTO_SOURCES),
             )).all()
-        same = next((st for st in held if not per_strategy(broker) or st.strategy == strategy), None)
-        return f"already holds an automatic {underlying} position ({same.strategy})" if same else ""
+        same = next((st for st in held if st.underlying == underlying and (not per_strategy(broker) or st.strategy == strategy)), None)
+        if same:
+            return f"already holds an automatic {underlying} position ({same.strategy})"
+        way = _way(strategy)
+        twin = next((st for st in held if _way(st.strategy) == way), None) if way and underlying in ONE_BET else None
+        return (f"already holds a {'bullish' if way > 0 else 'bearish'} option on {twin.underlying} ({twin.strategy}): "
+                "BTC and ETH move as one") if twin else ""
 
     @staticmethod
     def _traded(strategy: str, underlying: str, expiry: float) -> bool:

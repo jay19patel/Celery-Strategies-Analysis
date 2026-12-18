@@ -153,6 +153,24 @@ def pinned(gamma: str | None) -> list[Part]:
     return [("positive gamma: hedgers damp moves", 8)] if gamma == "positive" else [("negative gamma: hedgers chase moves", -12)] if gamma == "negative" else []
 
 
+MIN_DIRECTION = 0.3  # of `direction` in a debit spread's favour
+CHASE_Z = 1.5  # expected moves in 24h
+
+
+def directionless(d: float, way: int) -> list[Part]:
+    """A debit spread bets on direction alone: under `MIN_DIRECTION` of it pointing `way` (+1 up, -1 down), cheap IV
+    is no reason to buy one. On 18 Dec an ETH bear put spread opened at a direction of +0.06, on cheap IV alone."""
+    return [] if d * way >= MIN_DIRECTION else [(f"no {'uptrend' if way > 0 else 'downtrend'} to bet on", -100)]
+
+
+def chasing(m: dict[str, Any], way: int) -> list[Part]:
+    """A bet `way` (+1 up, -1 down) after that move has run: the 24h move past `CHASE_Z` expected moves. Over a year
+    of 15m bars such a move ran on over the next 16-48h 42-54% of the time (ETH 42-44%): no edge left to buy, and
+    on 18 Dec a bull call spread bought ETH's +10% day at its top."""
+    z = m.get("z_24h")
+    return [(f"24h move {z:+.2f} expected moves: already run, not chased", -100)] if z is not None and z * way > CHASE_Z else []
+
+
 def expanding(m: dict[str, Any]) -> bool:
     return bool(m["rv_ratio"] and m["rv_ratio"] > 1.3)
 

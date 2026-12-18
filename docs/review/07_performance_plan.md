@@ -177,3 +177,29 @@ nothing either way.
 
 2026-12-15: at the owner's request every strategy in the code starts on (`default_on` is True for all),
 ema_9_15, supertrend, the YT rules and the debit spreads included. The measured record decides their size.
+
+## 6. 2026-12-18: the one-way option spreads chased the move
+
+15-18 Dec on the server: 9 option entries, 2 won, −9.54 (−4R). Every one-way spread opened after its move: bear spreads
+after −3.6% to −4.9% days, bull call spreads after +4.8% and +10.3% days (ETH, RSI 76), one bear put spread on a
+direction of +0.06, on cheap IV alone. BTC and ETH were bought the same way in the same cycle twice.
+
+Over a year of stored 15m bars a 24h move past 1.5 expected moves ran on over the next 16–48 h 42–54% of the time (ETH
+42–44%). An hourly RSI past 70 ran on 42–47%, but under 30 it ran on 51–56%, so RSI is not used.
+
+**Changed**:
+
+| Rule | Where |
+|---|---|
+| No one-way spread after a 24h move past 1.5 expected moves its own way | `regime.chasing`, in the four spreads' `score` |
+| A debit spread needs a direction of 0.3 in its favour | `regime.directionless`, bull call and bear put spreads |
+| BTC and ETH hold one option structure betting each way per broker | `AutoTrader._room` (`view` bullish/bearish) |
+
+Replayed on the server's chains of 5–18 Dec at Delta's live option fee (0.01% of notional, capped at 3.5% of premium;
+the replay's default fee is 5x/3x that and refuses most plans): 31 trades −1.46R → 26 trades −0.04R (BTC −0.18 → +0.48,
+ETH −0.68 → −0.92, XAUT −0.60 → +0.40). The BTC/ETH rule is not in the replay, which runs one underlying at a time.
+Applied by hand to the 9 live entries it would have left 4 (−3.6 instead of −9.5).
+
+What remains: the debit spreads still lost after the change (18 trades, −1.36R), and the credit spreads won all 9
+(+1.31R). The direction they read (hourly EMA, 24h move, RSI) does not call the next 1–3 days, so a debit spread has no
+edge to size up. Their record decides their size (`edge.py`).

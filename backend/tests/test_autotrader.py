@@ -157,3 +157,17 @@ async def test_a_strategy_stopped_out_today_is_not_bought_again_on_that_underlyi
     refused = next(c for c in again["candidates"] if c["strategy"] == first["strategy"])
     assert "stopped out" in refused["status"]
     assert again["strategy"] != first["strategy"]  # another idea may still trade
+
+
+def test_btc_and_eth_hold_one_option_bet_each_way(env: Any) -> None:
+    """They move as one: on 18 Dec one 24h signal bought a bull call spread on both at once, and both lost."""
+    with session() as s:
+        s.add(Structure(id="s-btc-bull", broker="paper", underlying="BTC", strategy="bull_call_spread", source="auto", status="open",
+                        expiry=time.time() + 86_400, qty=1, take_profit_pct=100, stop_loss_pct=100, opened_at=time.time()))
+        s.commit()
+    assert "BTC and ETH move as one" in AutoTrader._room("paper", "ETH", "bull_put_spread")  # the same way on the other
+    assert "BTC and ETH move as one" in AutoTrader._room("paper", "BTC", "bull_put_spread")  # or on the same one
+    assert AutoTrader._room("paper", "ETH", "bear_put_spread") == ""  # the other way
+    assert AutoTrader._room("paper", "ETH", "iron_condor") == ""  # no way at all
+    assert AutoTrader._room("paper", "XAUT", "bull_call_spread") == ""  # gold is its own
+    assert AutoTrader._room("delta", "ETH", "bull_call_spread") == ""  # each broker its own

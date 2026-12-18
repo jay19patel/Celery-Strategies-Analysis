@@ -156,6 +156,19 @@ def test_a_falling_market_scores_the_bear_call_spread_and_a_rising_one_the_bull_
     assert condor.score(falling)[0] < condor.score(falling | {"direction": 0.0, "label": "range"})[0]  # a trend hurts a neutral structure
 
 
+@pytest.mark.parametrize(("name", "way"), [("bull_call_spread", 1), ("bear_put_spread", -1), ("bull_put_spread", 1), ("bear_call_spread", -1)])
+def test_a_one_way_spread_never_chases_a_move_that_has_run_and_a_debit_never_bets_without_one(name: str, way: int) -> None:
+    """18 Dec: bull call spreads bought ETH's +10% day at its top, and a bear put spread opened on no direction at all."""
+    spread = registry.make(name)
+    m = {"atm_iv": 0.45, "vol_premium": 0.10, "vol_premium_floor": -0.10, "rv_ratio": 1.0, "z_24h": 1.0 * way}
+    trending = {"metrics": m, "direction": 0.6 * way}
+    assert spread.score(trending)[0] >= 60
+    assert spread.score(trending | {"metrics": m | {"z_24h": 2.0 * way}})[0] == 0  # the move has already run
+    assert spread.score(trending | {"metrics": m | {"z_24h": -2.0 * way}})[0] >= 60  # a run the other way is not chasing it
+    flat = spread.score(trending | {"direction": 0.1 * way})[0]
+    assert flat == 0 if spread.premium == "debit" else flat >= 60  # a credit is paid for its premium, a debit only for a direction
+
+
 def test_a_buyer_is_judged_on_the_lowest_realised_reading_and_a_seller_on_the_highest() -> None:
     """IV 29.5% against realised 25% (7d) and 250% (one day's range): read the wrong way, one wild day
     made a straddle look 220 vol points cheap."""
